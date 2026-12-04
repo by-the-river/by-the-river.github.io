@@ -365,7 +365,12 @@
         ${a.description ? `<div class="detail-body">${nl2br(a.description)}</div>` : ''}
       </section>
 
-      ${s ? `
+      ${s && UI.inClass(s) ? `
+      <section class="card stack">
+        <div class="card-title">숙제 확인</div>
+        <p class="small">📋 수업 시간에 선생님이 숙제를 확인했어요.</p>
+        ${s.feedback ? `<div class="feedback-box"><strong>선생님 피드백</strong>${nl2br(s.feedback)}</div>` : ''}
+      </section>` : s ? `
       <section class="card stack">
         <div class="card-title">내 제출물 <span class="muted small" style="font-weight:500">${UI.fmtDateTime(s.submittedAt)}${UI.isLate(a.dueDate, s.submittedAt) ? ' · <span class="badge badge-warn">지각 제출</span>' : ''}</span></div>
         <div>${UI.fileList(s.files)}</div>
@@ -796,6 +801,7 @@
     if (!s) return UI.isOverdue(a.dueDate)
       ? '<span class="badge badge-danger">미제출</span>'
       : `<span class="badge badge-warn">진행 중 ${UI.dday(a.dueDate)}</span>`;
+    if (UI.inClass(s)) return '<span class="badge badge-success">수업 확인</span>';
     const late = UI.isLate(a.dueDate, s.submittedAt) ? ' <span class="badge badge-warn">지각</span>' : '';
     return (s.status === 'checked' ? '<span class="badge badge-success">확인완료</span>' : '<span class="badge badge-primary">제출완료</span>') + late;
   }
@@ -900,7 +906,10 @@
           </section>
           <section class="card stack">
             <div class="card-title">제출 현황</div>
-            ${s ? `
+            ${s && UI.inClass(s) ? `
+              <p>📋 수업 시간에 선생님이 숙제를 확인했어요.</p>
+              ${s.feedback ? `<div class="feedback-box"><strong>선생님 피드백</strong>${nl2br(s.feedback)}</div>` : ''}`
+            : s ? `
               <p>${UI.fmtDateTime(s.submittedAt)} 제출 · 파일 ${s.files?.length || 0}개</p>
               ${s.feedback ? `<div class="feedback-box"><strong>선생님 피드백</strong>${nl2br(s.feedback)}</div>` : ''}
               ${s.status === 'checked' && !s.feedback ? '<div class="feedback-box"><strong>선생님 확인 완료</strong>확인했어요 👍</div>' : ''}

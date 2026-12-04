@@ -203,7 +203,7 @@
     const STATE = { done: '제출 완료', late: '지각 제출', missing: '미제출' };
     const lines = [];
     for (const r of rows) {
-      lines.push(`- ${r.a.title} (마감 ${md(r.a.dueDate)}): ${STATE[r.state] || '진행 중'}`);
+      lines.push(`- ${r.a.title} (마감 ${md(r.a.dueDate)}): ${UI.inClass(r.sub) ? '완료 (수업 시간 확인)' : STATE[r.state] || '진행 중'}`);
       if (withFb && r.sub?.feedback) lines.push(`  └ ${oneLine(r.sub.feedback)}`);
     }
     const titles = missing.slice(0, 2).map((r) => r.a.title).join(', ') + (missing.length > 2 ? ' 등' : '');
@@ -376,7 +376,7 @@
     L.push('', `■ 숙제 (${hw.length}개 중 ${sent}개 제출${rate !== null ? ` · 제출률 ${rate}%` : ''})`);
     if (!hw.length) L.push('- 이번 달 숙제가 없습니다.');
     const STATE = { done: '제출 완료', late: '지각 제출', missing: '미제출' };
-    for (const r of hw) L.push(`- ${r.a.title} (마감 ${md(r.a.dueDate)}): ${STATE[r.state] || '진행 중'}`);
+    for (const r of hw) L.push(`- ${r.a.title} (마감 ${md(r.a.dueDate)}): ${UI.inClass(r.sub) ? '완료 (수업 시간 확인)' : STATE[r.state] || '진행 중'}`);
 
     // 테스트 (반별)
     const multi = s.classNames.length > 1;

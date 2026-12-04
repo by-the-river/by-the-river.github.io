@@ -1016,7 +1016,7 @@
     return `
       <div class="rep-pick">
         <div><span class="pick-h">테스트</span>${it.tests.map((x) => box(x, `${esc(x.t.title)} <span class="muted">${hasScore(x.sc) ? x.sc.score + '점' : '미응시'}</span>`)).join('') || '<span class="muted small">지난주 테스트 없음</span>'}</div>
-        <div><span class="pick-h">숙제</span>${it.hw.map((x) => box(x, `${esc(x.a.title)} <span class="${x.state === 'missing' ? 'text-danger' : 'muted'}">${HW[x.state]}</span>`)).join('') || '<span class="muted small">지난주 숙제 없음</span>'}</div>
+        <div><span class="pick-h">숙제</span>${it.hw.map((x) => box(x, `${esc(x.a.title)} <span class="${x.state === 'missing' ? 'text-danger' : 'muted'}">${UI.inClass(x.sub) ? '수업 확인' : HW[x.state]}</span>`)).join('') || '<span class="muted small">지난주 숙제 없음</span>'}</div>
         <div><span class="pick-h"><label class="check"><input type="checkbox" data-pick="${s.id}|weakOn" ${weakOn ? 'checked' : ''}> 취약</label></span>
           ${it.weak.map((x) => box(x, `${esc(x.unit.title)} <span class="badge lv-${x.w.level}">${LEVEL[x.w.level]}</span>`)).join('') || '<span class="muted small">체크한 취약 단원 없음</span>'}
           <a class="btn btn-sm" href="#weak/${s.id}" style="margin-left:auto">🔍 취약 체크</a></div>
@@ -1419,6 +1419,7 @@
 
   function statusBadge(s, a) {
     const late = a && UI.isLate(a.dueDate, s.submittedAt) ? ' <span class="badge badge-warn">지각</span>' : '';
+    if (UI.inClass(s)) return '<span class="badge badge-success">수업 확인</span>';
     return (s.status === 'checked' ? '<span class="badge badge-success">확인완료</span>' : '<span class="badge badge-danger">확인 대기</span>') + late;
   }
 
@@ -1457,7 +1458,16 @@
         ${totalFiles ? `<button class="btn btn-sm" id="zipAll">📥 제출물 전체 다운로드 (ZIP · ${totalFiles}개)</button>` : ''}
       </div>
       <div class="sub-grid">
-        ${filtered.map(({ st, sub }) => sub ? `
+        ${filtered.map(({ st, sub }) => sub && UI.inClass(sub) ? `
+          <div class="card sub-card">
+            <div class="row between"><span class="who">${esc(st.name)}</span>${statusBadge(sub, a)}</div>
+            <p class="muted small">📋 수업 시간에 확인했어요 (사진 없음) · 리포트에는 '해 옴'으로 들어가요.</p>
+            <textarea placeholder="피드백 입력 (학생 앱에 표시됩니다)" data-fb="${sub.id}">${esc(sub.feedback || '')}</textarea>
+            <div class="row" style="justify-content:flex-end">
+              <button class="btn btn-sm" data-unclass="${sub.id}">체크 취소</button>
+              <button class="btn btn-sm btn-primary" data-check="${sub.id}">피드백 저장</button>
+            </div>
+          </div>` : sub ? `
           <div class="card sub-card">
             <div class="row between"><span class="who">${esc(st.name)}</span>${statusBadge(sub, a)}</div>
             <div class="row between">
@@ -1475,6 +1485,9 @@
           <div class="card sub-card none">
             <div class="row between"><span class="who">${esc(st.name)}</span><span class="badge">미제출</span></div>
             <p class="muted small">${esc(st.school)} · 아직 제출하지 않았습니다.</p>
+            <div class="row" style="justify-content:flex-end">
+              <button class="btn btn-sm" data-inclass="${st.id}" title="사진은 없지만 수업 시간에 숙제를 확인했을 때">✓ 수업 시간에 확인 (해 옴)</button>
+            </div>
           </div>`).join('') || '<div class="empty">해당하는 학생이 없습니다</div>'}
       </div>`;
 
@@ -1506,6 +1519,22 @@
     });
     onClick('[data-uncheck]', async (b) => {
       await Store.update('submissions', b.dataset.uncheck, { status: 'submitted' });
+    });
+    // 사진 없이 '해 옴' 체크: 파일 없는 확인완료 제출로 기록.
+    // 수업은 보통 마감 뒤라 지각으로 잡히지 않도록 제출 시각은 마감일 안으로 맞춤
+    onClick('[data-inclass]', async (b) => {
+      const now = new Date();
+      const dueEnd = new Date(`${a.dueDate}T23:59:00`);
+      const at = (now < dueEnd ? now : dueEnd).toISOString();
+      await Store.insert('submissions', {
+        assignmentId: a.id, studentId: b.dataset.inclass, files: [], note: '',
+        status: 'checked', feedback: '', submittedAt: at, checkedAt: Store.nowISO(),
+      });
+      UI.toast(`${studentName(b.dataset.inclass)} 학생을 '해 옴'으로 체크했어요.`);
+    });
+    onClick('[data-unclass]', async (b) => {
+      await Store.remove('submissions', b.dataset.unclass);
+      UI.toast('체크를 취소했어요. (미제출로 돌아감)');
     });
   }
 

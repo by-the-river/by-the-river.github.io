@@ -424,6 +424,8 @@
     todayStr,
     isOverdue(dueDate) { return dueDate < todayStr(); },
     isLate(dueDate, submittedAt) { return Store.toLocalDate(new Date(submittedAt)) > dueDate; },
+    // 사진 없이 선생님이 수업 시간에 '해 옴'으로 체크한 숙제 (학생 제출은 파일이 꼭 있음)
+    inClass(sub) { return !!sub && !(sub.files || []).length; },
     dday(dueDate) {
       const diff = Math.round((parseDate(dueDate) - parseDate(todayStr())) / 86400000);
       if (diff === 0) return 'D-day';

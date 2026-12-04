@@ -43,6 +43,7 @@
     if (!s) return UI.isOverdue(a.dueDate)
       ? '<span class="badge badge-danger">미제출</span>'
       : `<span class="badge badge-warn">${UI.dday(a.dueDate)}</span>`;
+    if (UI.inClass(s)) return '<span class="badge badge-success">수업 확인</span>';
     if (s.status === 'checked') return '<span class="badge badge-success">확인완료</span>';
     return '<span class="badge badge-primary">제출완료</span>';
   }

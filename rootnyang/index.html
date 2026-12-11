@@ -162,7 +162,9 @@ svg.px{width:16px;height:16px;shape-rendering:crispEdges;vertical-align:-3px;fle
 .stt{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 .st{border:3px solid var(--ink);background:#fff;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .st b{font:400 22px Galmuri14,sans-serif}
-.st button{min-width:56px;padding:2px 8px 4px}
+.st button{min-width:56px;padding:2px 8px 4px;flex:none;white-space:nowrap}
+.st>div{min-width:0}
+@media (max-width:520px){.stt{grid-template-columns:1fr 1fr;gap:6px}.st{padding:6px 7px;gap:4px}.st b{font-size:18px}.st small{font-size:11px}.st button{min-width:44px;min-height:44px;padding:2px 6px 4px;font-size:20px}.st .kb{display:none}}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:8px}
 .cd{border:3px solid var(--ink);padding:8px;text-align:center;background:#fff;display:grid;gap:2px;justify-items:center;position:relative;box-shadow:inset 0 -4px 0 #e6e2f0;font:inherit;color:var(--ink);min-height:0}
 .cd.in{background:#fff7d1;box-shadow:inset 0 0 0 3px var(--pen)}
@@ -274,7 +276,7 @@ sup{font-size:.66em;line-height:0;position:relative;top:-.55em;vertical-align:ba
  .mid button{flex:1 1 0}
  .mid button{width:auto;max-width:none;min-height:44px;padding:2px 6px 4px;font-size:13px;white-space:nowrap}
  #mMenu{background:var(--pen);color:var(--ink);box-shadow:inset 0 -4px 0 #d9a400}
- .md{overflow:hidden}.sheet{overflow-x:hidden}.st{flex-wrap:wrap}.stt{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+ .md{overflow:hidden}.sheet{overflow-x:hidden}.stt{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
  .ab{grid-template-columns:repeat(2,64px);grid-template-rows:30px 64px}
  .ab button{width:64px;height:64px}
  .fs{display:block}
@@ -5835,6 +5837,8 @@ const COMPS=[
 {const O=['N','R','SR','SSR'];COMPS.sort((a,b)=>O.indexOf(a.r)-O.indexOf(b.r))}
 const CM=Object.fromEntries(COMPS.map(c=>[c.id,c]));
 const RCOL={N:'#8a959a',R:'#3d8bff',SR:'#b04cff',SSR:'#ffb400'};
+/* 필살기 등급 배율: 일반 공격 룰렛(EFF)보다 낮게. 미니게임은 SSR이 잘 나와서 EFF를 그대로 쓰면 보스가 순식간에 녹는다 */
+const SPM={N:1,R:1.25,SR:1.5,SSR:1.8};
 const EFF={N:{m:1,t:'일반 공격'},R:{m:1.5,t:'강타! ×1.5'},SR:{m:2,t:'회심의 일격! ×2 + HP 회복'},SSR:{m:3,t:'대폭발! ×3 + 적 기절'}};
 
 /* ---------- 지도 ---------- */
@@ -5879,14 +5883,14 @@ const BREEDS=[
 {id:'white',n:'흰둥',f:'#f7f4ef',F:'#d6cfc3',w:'#ffffff',e:'#2b2335'}];
 const JOBS=[
 {id:'war',n:'검사냥',d:'HP +20%, 공격력 +3, 받는 피해 15% 감소',p:'튼튼하게 버티며 싸워요'},
-{id:'mage',n:'마법냥',d:'필살기 게이지가 2칸이면 발동, 필살기 피해 ×2',p:'필살기를 자주 써요'},
+{id:'mage',n:'마법냥',d:'필살기 게이지가 2칸이면 발동, 필살기 피해 ×1.25',p:'필살기를 자주 써요'},
 {id:'archer',n:'궁수냥',d:'제한 시간 +6초, 빠른 정답 기준이 50%로 넉넉',p:'생각할 시간이 넉넉해요'},
 {id:'priest',n:'사제냥',d:'정답마다 HP 6% 회복, 포션 회복량 75%',p:'좀처럼 쓰러지지 않아요'}];
 const BR=Object.fromEntries(BREEDS.map(b=>[b.id,b])),JB=Object.fromEntries(JOBS.map(j=>[j.id,j]));
 const STAGES=STG.map((Z,i)=>`${i+1}단계 ${Z.unit}`).concat(['전체 클리어']);
 const fresh=()=>({x:7,y:PY,dir:2,lv:1,exp:0,hp:40,pts:0,b:{atk:0,hp:0,def:0,time:0},coins:30,dust:60,pot:2,comps:{},party:[],boss:Array(NST).fill(0),pity:0,steps:0,solved:0,intro:1,snd:1,nick:'',breed:'calico',job:'',time:0,clear:0,best:0,tries:0,mc:0,runs:0});
-function stats(){const j=S.job,U=S.buy||{},b={atk:8+(S.lv-1)*2+S.b.atk+(U.atk||0),hp:40+(S.lv-1)*6+S.b.hp*6+(U.hp||0)*6,def:1+Math.floor((S.lv-1)/3)+S.b.def,time:25+S.b.time*2,heal:0,odds:0,fox:0,rm:0,shield:0,mult:1,dust:1,exp:1,coin:1,ssrW:0,slow:0,rev:0,revK:0,gmax:3,spK:1.5,fastK:.4,dr:0,potK:.5};
- if(j==='war'){b.hp=Math.round(b.hp*1.2);b.atk+=3;b.dr=.15}if(j==='mage'){b.gmax=2;b.spK=2}if(j==='archer'){b.time+=6;b.fastK=.5}if(j==='priest'){b.heal+=.06;b.potK=.75}
+function stats(){const j=S.job,U=S.buy||{},b={atk:8+(S.lv-1)*2+S.b.atk+(U.atk||0),hp:40+(S.lv-1)*6+S.b.hp*6+(U.hp||0)*6,def:1+Math.floor((S.lv-1)/3)+S.b.def,time:25+S.b.time*2,heal:0,odds:0,fox:0,rm:0,shield:0,mult:1,dust:1,exp:1,coin:1,ssrW:0,slow:0,rev:0,revK:0,gmax:3,spK:1.2,fastK:.4,dr:0,potK:.5};
+ if(j==='war'){b.hp=Math.round(b.hp*1.2);b.atk+=3;b.dr=.15}if(j==='mage'){b.gmax=2;b.spK=1.5}if(j==='archer'){b.time+=6;b.fastK=.5}if(j==='priest'){b.heal+=.06;b.potK=.75}
  for(const id of S.party){const c=CM[id],s=S.comps[id];if(c&&s)c.fx(b,s)}return b}
 const need=lv=>Math.round((10+lv*12+lv*lv*2)*1.3);
 const fmtT=s=>{s=Math.max(0,Math.floor(s));return`${Math.floor(s/3600)}:${String(Math.floor(s/60)%60).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`};
@@ -6478,7 +6482,7 @@ function stepDone(){
 function talk(name,lines,after){DL={lines:[].concat(lines),i:0,after,t0:performance.now(),shown:-1};held=queued=null;$('#dlN').textContent=name;$('#dlT').textContent='';$('#dlg').hidden=false;$('#prompt').hidden=true;near=null}
 function dlgTick(){if(!DL)return;const L=DL.lines[DL.i],n=Math.min(L.length,Math.max(0,Math.floor((performance.now()-DL.t0)/26)));if(n!==DL.shown){DL.shown=n;$('#dlT').textContent=L.slice(0,n);if(n%3===1)SFX.tick()}$('#dlg').classList.toggle('done',n>=L.length)}
 function advance(){if(!DL)return;if(DL.shown<DL.lines[DL.i].length){DL.t0=-1e9;return}DL.i++;if(DL.i>=DL.lines.length){const a=DL.after;DL=null;$('#dlg').hidden=true;hud();a&&a();return}DL.t0=performance.now();DL.shown=-1}
-const TIPS=['키 큰 풀숲을 걸으면 몬스터가 나타나요. 모래색 길로만 다니면 안전해요.','문제를 빨리 맞힐수록 공격 룰렛에 SSR·SR 칸이 늘어나요.','필살기 게이지가 가득 차면 SR 이상이 확정인 필살기를 쓸 수 있어요.','한 문제도 틀리지 않고 이기면 별가루를 1.5배로 받아요.','동료는 수첩의 동료 탭에서 편성해야 효과가 나요.','쓰러지면 마을에서 깨어나지만 코인의 30%를 잃어요. HP가 낮으면 샘으로!','단계마다 입구 쉼터의 샘에서 HP를 무료로 채울 수 있어요.','랭킹은 허수 마왕을 쓰러뜨린 시간으로 정해져요. 아직 못 깼다면 진행 단계와 레벨로 줄을 서요.'];
+const TIPS=['키 큰 풀숲을 걸으면 몬스터가 나타나요. 모래색 길로만 다니면 안전해요.','문제를 빨리 맞힐수록 공격 룰렛에 SSR·SR 칸이 늘어나요.','필살기 게이지가 가득 차면 직업별 미니게임으로 필살기를 쓸 수 있어요. 보스는 필살기로 기절하지 않아요.','한 문제도 틀리지 않고 이기면 별가루를 1.5배로 받아요.','동료는 수첩의 동료 탭에서 편성해야 효과가 나요.','쓰러지면 마을에서 깨어나지만 코인의 30%를 잃어요. HP가 낮으면 샘으로!','단계마다 입구 쉼터의 샘에서 HP를 무료로 채울 수 있어요.','랭킹은 허수 마왕을 쓰러뜨린 시간으로 정해져요. 아직 못 깼다면 진행 단계와 레벨로 줄을 서요.'];
 let tipI=0;
 const INTRO=()=>[`어서 와요, ${S.nick||'냥이'}! 여기는 수학 왕국의 시작의 마을이에요.`,'오른쪽 키 큰 풀숲에 기호 몬스터가 살아요. 공격하려면 수학 문제를 맞혀야 해요.','맞히면 공격 룰렛이 돌아요. SSR 칸에 멈추면 강한 공격! 빨리 맞힐수록 SSR·SR 칸이 늘어나요.','다치면 제 위쪽의 회복의 샘에서 HP를 무료로 채우세요. 잡화점에서는 포션을 팔아요.','선물로 별가루 60을 드렸어요. 왼쪽 위 소환 제단에서 첫 동료를 뽑아 보세요!'];
 function bump(ch,x,y,bi){
@@ -6546,11 +6550,11 @@ async function act(a){
  if(a==='sp'&&B.gauge<st.gmax){B.busy=0;return}
  if(a==='sp'){/* 필살기: 문제 대신 직업별 미니게임. 성공률로 등급이 정해진다 */
   B.gauge=0;bui();const sc=await miniGame(S.job||'war');if(!B)return;const r=grade(sc);
-  if(r){const dmg=Math.max(1,Math.round(st.atk*EFF[r].m*(1+Math.min(B.combo-1,5)*.1)*st.mult*st.spK*(.9+R()*.2)));
+  if(r){const dmg=Math.max(1,Math.round(st.atk*SPM[r]*(1+Math.min(B.combo-1,5)*.1)*st.mult*st.spK*(.9+R()*.2)));
    showPane('msg');$('#msg').textContent=`필살기 ${r}!`;await atkFx(r,true);e.hp-=dmg;B.eF=performance.now()/1000;SFX.hit(r);pop(dmg,'e',r==='SSR'||r==='SR'?'big':'');bui();
    let heal=0;if(r==='SR')heal+=st.hp*.1;if(heal){S.hp=Math.min(st.hp,S.hp+heal);healFx(true);setTimeout(()=>pop('+'+Math.round(heal),'p','heal'),300)}
-   if(r==='SSR')stun=1;
-   await say(`필살기 ${r}! ${dmg}의 피해를 입혔다!${r==='SSR'?' 적이 기절했다!':''}`,1100);
+   if(r==='SSR'&&!e.boss)stun=1;
+   await say(`필살기 ${r}! ${dmg}의 피해를 입혔다!${stun?' 적이 기절했다!':''}`,1100);
    if(e.hp<=0)return win()}
   else{showPane('msg');SFX.no();await say('필살기가 빗나갔다…',1000)}}
  else if(a==='atk'){
@@ -6841,7 +6845,7 @@ function modal(title,html,after,keys){$('#mdt').textContent=title;$('#mdb').inne
 function closeModal(){$('#md').hidden=true;mdKeys=null;hud();save()}
 const card=(id,o={})=>{const c=CM[id],s=S.comps[id];if(!s&&!o.res)return`<div class="cd no"><span class="rt r-${c.r}">${c.r}</span><div class="fc">?</div><b>???</b><small>아직 못 만남</small></div>`;const st=o.star||s,tag=o.pick?'button':'div';return`<${tag} class="cd c-${c.r} ${S.party.includes(id)&&o.pick?'in':''}" data-id="${id}" ${o.pick?`aria-pressed="${S.party.includes(id)}"`:''}><span class="rt r-${c.r}">${c.r}</span>${o.isNew?'<em>NEW</em>':o.up?'<em>★UP</em>':S.party.includes(id)&&o.pick?'<em>편성</em>':''}<span class="fc" style="--c:${c.c}"><img src="${compSpr(id).url}" alt=""></span><b>${c.n}</b><span class="stars">${'★'.repeat(st)}${'☆'.repeat(5-st)}</span><small>${c.d(st)}</small></${tag}>`};
 function openMenu(tab='st'){const st=stats(),ex=need(S.lv),J=JB[S.job];
- const statRow=(k,lab,val,note,key)=>`<div class="st"><div><small class="mute">${lab}</small><br><b>${val}</b> <small class="mute">${note}</small></div>${S.pts&&!(k==='time'&&S.b.time>=10)?`<button data-k="${k}" class="go" aria-label="${lab} 올리기">+ <kbd class="kb">${key}</kbd></button>`:''}</div>`;
+ const statRow=(k,lab,val,note,key)=>`<div class="st"><div><small class="mute">${lab}</small><br><b>${val}</b><br><small class="mute">${note}</small></div>${S.pts&&!(k==='time'&&S.b.time>=10)?`<button data-k="${k}" class="go" aria-label="${lab} 올리기">+ <kbd class="kb">${key}</kbd></button>`:''}</div>`;
  const body=tab==='st'?`<div class="pv"><canvas id="mpv" width="32" height="40"></canvas><div><b class="big" style="font-size:22px"></b><br><span class="mute">${BR[S.breed].n} ${J?J.n:''} · Lv ${S.lv} · ${STAGES[stageI()]}</span><br><small class="mute">${J?J.d:''}</small></div></div>
  <p><span class="mute">다음 레벨까지 경험치 ${ex-S.exp} · 지금까지 푼 문제 ${S.solved}개</span></p>
  <p>${S.pts?`<b style="color:#b3261e;font-weight:400">남은 스탯 포인트 ${S.pts}개</b>: + 버튼으로 올리고 싶은 능력에 주세요.`:'레벨이 오르면 스탯 포인트 2개를 받아요.'}</p>

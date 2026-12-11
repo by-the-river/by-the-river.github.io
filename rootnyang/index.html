@@ -6883,7 +6883,7 @@ function openShop(){const U=S.buy||(S.buy={}),n=k=>U[k]||0;
  const buy=i=>{const it=items[i];if(!it||it.no||S.coins<it.p)return;S.coins-=it.p;SFX.ok();const left=it.go();save();hud();if(!left)openShop()};
  modal('잡화점',`<p>가진 코인 <b class="big">${S.coins}</b> <span class="mute">· 포션 ${S.pot}/${potMax()}개</span></p><div class="shop">`+items.map((it,i)=>`<div class="it"><div>${it.ic} ${it.t}<br><small class="mute">${it.s}</small></div><button id="s${i+1}" class="go" ${it.no||S.coins<it.p?'disabled':''}>${it.no&&it.no.length<3?it.no:'코인 '+it.p} <kbd class="kb">${i+1}</kbd></button></div>`).join('')+'</div>'+(items[6].no?`<p class="mute">쉼터 깃털: ${items[6].no}</p>`:''),
   ()=>items.forEach((_,i)=>$('#s'+(i+1)).onclick=()=>buy(i)),Object.fromEntries(items.map((_,i)=>[String(i+1),()=>buy(i)])))}
-function openRank(){modal('실시간 랭킹','<div class="rankbox rank"></div><p class="mute">허수 마왕을 쓰러뜨린 냥이는 클리어 시간이 짧은 순서로, 아직 못 깬 냥이는 진행도 순서로 줄을 서요. 순위는 실시간으로 바뀌어요.</p>',renderRank)}
+function openRank(){RQ&&RQ();modal('실시간 랭킹','<div class="rankbox rank"></div><p class="mute">허수 마왕을 쓰러뜨린 냥이는 클리어 시간이 짧은 순서로, 아직 못 깬 냥이는 진행도 순서로 줄을 서요. 순위는 실시간으로 바뀌어요.</p>',renderRank)}
 
 /* ---------- 랭킹 (공유 저장소) ---------- */
 let DB=null,UID=null,rankDocs=[],rankState='loading',canRank=true,lastPushKey='',pushing=false,pushAgain=false;
@@ -6899,9 +6899,28 @@ function renderRank(){for(const box of document.querySelectorAll('.rankbox')){bo
  if(rankState==='err'&&!rankDocs.length){msg('랭킹을 불러오지 못했어요. 페이지를 다시 열면 연결을 다시 시도해요.');continue}
  if(!rankDocs.length)msg('아직 아무도 없어요. 첫 번째 냥이가 되어 보세요!');
  else{const ol=document.createElement('ol');rankDocs.forEach((d,i)=>ol.append(rankRow(d,i)));box.append(ol)}
- if(!canRank)msg('이 링크에서는 내 기록을 올릴 수 없어요. 공유한 사람에게 "참여자" 이상 권한을 받으면 내 냥이도 랭킹에 올라가요.')}}
-async function initRank(){try{const [db,user]=await Promise.all([window.claude?.use?.('db'),window.claude?.use?.('user')]);
- if(!db){rankState='off';renderRank();return}DB=db;UID=user?await user.id():null;if(!UID)canRank=false;
+ if(!canRank)msg(WEB?'지금은 내 기록을 랭킹에 올리지 못하고 있어요. 페이지를 다시 열면 다시 시도해요.':'이 링크에서는 내 기록을 올릴 수 없어요. 공유한 사람에게 "참여자" 이상 권한을 받으면 내 냥이도 랭킹에 올라가요.')}}
+/* 웹 사이트용 랭킹: Firebase(Firestore REST + 익명 로그인). SDK 없이 fetch만 쓴다. 설정이 비어 있으면 '준비 중' */
+const FBC={apiKey:'AIzaSyDowTMyIs5r-m0Y3cZ0jheIpbpzm7cexPQ',projectId:'rootnyang'};
+let WEB=false,RQ=null;
+async function fbToken(){const K='rootnyang-auth';let a=null;try{a=JSON.parse(localStorage.getItem(K)||'null')}catch(e){}
+ if(a&&a.idToken&&a.exp>Date.now()+60e3)return a;
+ if(a&&a.refresh){const r=await fetch('https://securetoken.googleapis.com/v1/token?key='+FBC.apiKey,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(a.refresh)});
+  if(r.ok){const j=await r.json();a={uid:j.user_id,idToken:j.id_token,refresh:j.refresh_token,exp:Date.now()+(+j.expires_in)*1000}}else if(r.status>=500)throw new Error('auth '+r.status);else a=null}
+ if(!a){const r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key='+FBC.apiKey,{method:'POST',headers:{'Content-Type':'application/json'},body:'{"returnSecureToken":true}'});if(!r.ok)throw new Error('auth '+r.status);const j=await r.json();a={uid:j.localId,idToken:j.idToken,refresh:j.refreshToken,exp:Date.now()+(+j.expiresIn)*1000}}
+ try{localStorage.setItem(K,JSON.stringify(a))}catch(e){}return a}
+const FSU=()=>`https://firestore.googleapis.com/v1/projects/${FBC.projectId}/databases/(default)/documents`;
+const fsEnc=o=>({fields:Object.fromEntries(Object.entries(o).map(([k,v])=>[k,typeof v==='string'?{stringValue:v}:{integerValue:String(Math.round(v))}]))});
+const fsDec=f=>Object.fromEntries(Object.entries(f||{}).map(([k,v])=>[k,'stringValue'in v?v.stringValue:'integerValue'in v?+v.integerValue:'doubleValue'in v?v.doubleValue:null]));
+/* 아티팩트 db와 같은 모양(collection().orderBy().limit().onSnapshot, doc().set)으로 감싼다. 목록은 랭킹 창이 열려 있을 때 20초마다 새로 받는다 */
+function fbDB(){return{
+ doc:p=>({set:async o=>{const a=await fbToken(),r=await fetch(`${FSU()}/${p}`,{method:'PATCH',headers:{'Content-Type':'application/json',Authorization:'Bearer '+a.idToken},body:JSON.stringify(fsEnc(o))});if(!r.ok)throw{code:r.status===403||r.status===400?'not_granted':'net'}}}),
+ collection:c=>({orderBy:(f,dir)=>({limit:n=>({onSnapshot(cb,err){let busy=0;const q=async()=>{if(busy)return;busy=1;try{const r=await fetch(`${FSU()}:runQuery`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:c}],orderBy:[{field:{fieldPath:f},direction:dir==='desc'?'DESCENDING':'ASCENDING'}],limit:n}})});if(!r.ok)throw 0;const j=await r.json();cb({docs:j.filter(x=>x.document).map(x=>({id:x.document.name.split('/').pop(),data:()=>fsDec(x.document.fields)}))})}catch(e){err&&err(e)}busy=0};
+  RQ=q;q();setInterval(()=>{if(!document.hidden&&(inTitle||document.querySelector('#md:not([hidden]) .rankbox')))q()},20000)}})})})}}
+async function initRank(){try{let db=await window.claude?.use?.('db'),uid=null;
+ if(db){const user=await window.claude?.use?.('user');uid=user?await user.id():null}
+ else if(FBC.apiKey&&FBC.projectId){WEB=true;db=fbDB();try{uid=(await fbToken()).uid}catch(e){uid=null}}
+ if(!db){rankState='off';renderRank();return}DB=db;UID=uid;if(!UID)canRank=false;
  const to=setTimeout(()=>{if(rankState==='loading'){rankState='slow';renderRank()}},10000);
  db.collection('players').orderBy('score','desc').limit(50).onSnapshot(s=>{clearTimeout(to);rankDocs=s.docs.map(d=>({...d.data(),id:d.id})).filter(d=>d.v===2);rankState='ok';renderRank()},()=>{clearTimeout(to);rankState='err';renderRank()});
  pushRank()}catch(e){rankState='off';renderRank()}}

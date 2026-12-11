@@ -5883,14 +5883,14 @@ const BREEDS=[
 {id:'white',n:'흰둥',f:'#f7f4ef',F:'#d6cfc3',w:'#ffffff',e:'#2b2335'}];
 const JOBS=[
 {id:'war',n:'검사냥',d:'HP +20%, 공격력 +3, 받는 피해 15% 감소',p:'튼튼하게 버티며 싸워요'},
-{id:'mage',n:'마법냥',d:'필살기 게이지가 2칸이면 발동, 필살기 피해 ×1.25',p:'필살기를 자주 써요'},
+{id:'mage',n:'마법냥',d:'필살기 게이지가 2칸이면 발동, 필살기 피해 ×1.4',p:'필살기를 자주 써요'},
 {id:'archer',n:'궁수냥',d:'제한 시간 +6초, 빠른 정답 기준이 50%로 넉넉',p:'생각할 시간이 넉넉해요'},
 {id:'priest',n:'사제냥',d:'정답마다 HP 6% 회복, 포션 회복량 75%',p:'좀처럼 쓰러지지 않아요'}];
 const BR=Object.fromEntries(BREEDS.map(b=>[b.id,b])),JB=Object.fromEntries(JOBS.map(j=>[j.id,j]));
 const STAGES=STG.map((Z,i)=>`${i+1}단계 ${Z.unit}`).concat(['전체 클리어']);
 const fresh=()=>({x:7,y:PY,dir:2,lv:1,exp:0,hp:40,pts:0,b:{atk:0,hp:0,def:0,time:0},coins:30,dust:60,pot:2,comps:{},party:[],boss:Array(NST).fill(0),pity:0,steps:0,solved:0,intro:1,snd:1,nick:'',breed:'calico',job:'',time:0,clear:0,best:0,tries:0,mc:0,runs:0});
 function stats(){const j=S.job,U=S.buy||{},b={atk:8+(S.lv-1)*2+S.b.atk+(U.atk||0),hp:40+(S.lv-1)*6+S.b.hp*6+(U.hp||0)*6,def:1+Math.floor((S.lv-1)/3)+S.b.def,time:25+S.b.time*2,heal:0,odds:0,fox:0,rm:0,shield:0,mult:1,dust:1,exp:1,coin:1,ssrW:0,slow:0,rev:0,revK:0,gmax:3,spK:1.2,fastK:.4,dr:0,potK:.5};
- if(j==='war'){b.hp=Math.round(b.hp*1.2);b.atk+=3;b.dr=.15}if(j==='mage'){b.gmax=2;b.spK=1.5}if(j==='archer'){b.time+=6;b.fastK=.5}if(j==='priest'){b.heal+=.06;b.potK=.75}
+ if(j==='war'){b.hp=Math.round(b.hp*1.2);b.atk+=3;b.dr=.15}if(j==='mage'){b.gmax=2;b.spK=1.7}if(j==='archer'){b.time+=6;b.fastK=.5}if(j==='priest'){b.heal+=.06;b.potK=.75}
  for(const id of S.party){const c=CM[id],s=S.comps[id];if(c&&s)c.fx(b,s)}return b}
 const need=lv=>Math.round((10+lv*12+lv*lv*2)*1.3);
 const fmtT=s=>{s=Math.max(0,Math.floor(s));return`${Math.floor(s/3600)}:${String(Math.floor(s/60)%60).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`};
@@ -6003,8 +6003,9 @@ function drawMon(c,m,cx,cy,s,t,o={}){
  if(o.boss){c.fillStyle='#ffd23f';c.strokeStyle='#8a5a00';c.lineWidth=s*.02;const ty=m.s==='golem'?-s*.56:-s*.42;c.beginPath();c.moveTo(-s*.18,ty);c.lineTo(-s*.2,ty-s*.18);c.lineTo(-s*.08,ty-s*.08);c.lineTo(0,ty-s*.22);c.lineTo(s*.08,ty-s*.08);c.lineTo(s*.2,ty-s*.18);c.lineTo(s*.18,ty);c.closePath();c.fill();c.stroke()}
  c.restore()}
 /* ---------- 적 ---------- */
-function mkEnemy(z){const Z=ZONES[z],pr=Math.max(0,Math.min(1,(S.x-Z.x0)/(ZW-1))),span=Z.lv[1]-Z.lv[0];const lv=Math.max(Z.lv[0],Math.min(Z.lv[1],Z.lv[0]+Math.round(pr*span)+ri(-1,0)));const m=pick(Z.mons);const max=10+lv*11;return{...m,lv,max,hp:max,atk:5+lv*1.1,exp:Math.round(need(lv)/3),coin:4+lv*2,dust:4+(lv>>1),si:z,z:Z.w}}
-function mkBoss(i){const b=BOSSES[i],lv=b.lv,fin=i===NST-1,max=Math.round((10+lv*11)*(fin?3.6:2.8));return{...b,lv,max,hp:max,atk:(6+lv*1.3)*(fin?1.15:1),exp:Math.round(need(lv)*1.2),coin:(4+lv*2)*5,dust:50+i*10,boss:i+1,si:i,z:STG[i].w}}
+/* 필드 몹은 냥이 레벨을 따라 조금씩 강해진다(냥이 Lv-1까지, 그 구역 최고 Lv+5를 넘지 않음). 보스는 권장 레벨(보스 Lv)에서 빠듯하게 이기도록 */
+function mkEnemy(z){const Z=ZONES[z],pr=Math.max(0,Math.min(1,(S.x-Z.x0)/(ZW-1))),span=Z.lv[1]-Z.lv[0];const base=Math.max(Z.lv[0],Math.min(Z.lv[1],Z.lv[0]+Math.round(pr*span)+ri(-1,0)));const lv=Math.max(base,Math.min(Z.lv[1]+5,S.lv-1-ri(0,1)));const m=pick(Z.mons);const max=10+lv*15;return{...m,lv,max,hp:max,atk:5+lv*1.8,exp:Math.round(need(lv)/3),coin:4+lv*2,dust:4+(lv>>1),si:z,z:Z.w}}
+function mkBoss(i){const b=BOSSES[i],lv=b.lv,fin=i===NST-1,max=Math.round((10+lv*11)*6*(fin?1.1:1));return{...b,lv,max,hp:max,atk:(6+lv*2.3)*(fin?1.1:1),exp:Math.round(need(lv)*1.2),coin:(4+lv*2)*5,dust:50+i*10,boss:i+1,si:i,z:STG[i].w}}
 
 
 
@@ -6486,7 +6487,7 @@ const TIPS=['키 큰 풀숲을 걸으면 몬스터가 나타나요. 모래색 �
 let tipI=0;
 const INTRO=()=>[`어서 와요, ${S.nick||'냥이'}! 여기는 수학 왕국의 시작의 마을이에요.`,'오른쪽 키 큰 풀숲에 기호 몬스터가 살아요. 공격하려면 수학 문제를 맞혀야 해요.','맞히면 공격 룰렛이 돌아요. SSR 칸에 멈추면 강한 공격! 빨리 맞힐수록 SSR·SR 칸이 늘어나요.','다치면 제 위쪽의 회복의 샘에서 HP를 무료로 채우세요. 잡화점에서는 포션을 팔아요.','선물로 별가루 60을 드렸어요. 왼쪽 위 소환 제단에서 첫 동료를 뽑아 보세요!'];
 function bump(ch,x,y,bi){
- if(bi>=0){const b=BOSSES[bi],Z=STG[bi];return modal('보스 '+b.n,`<p>Lv ${b.lv} 보스가 길을 막고 있어요. ${Z.u} ${Z.unit} 문제만 나오고, 도망칠 수 없어요.</p><p class="mute">권장 Lv ${b.lv-1} 이상 · 지금 Lv ${S.lv} · HP ${Math.ceil(S.hp)}/${stats().hp} · 포션 ${S.pot}개</p><div class="row" style="margin-top:14px"><button id="goB" class="red">${icon('sword')} 도전하기 <kbd class="kb">Enter</kbd></button><button id="noB">돌아가기</button></div>`,()=>{$('#goB').onclick=()=>{closeModal();startEnc(mkBoss(bi))};$('#noB').onclick=closeModal})}
+ if(bi>=0){const b=BOSSES[bi],Z=STG[bi];return modal('보스 '+b.n,`<p>Lv ${b.lv} 보스가 길을 막고 있어요. ${Z.u} ${Z.unit} 문제만 나오고, 도망칠 수 없어요.</p><p class="mute">권장 Lv ${b.lv} 이상 · 지금 Lv ${S.lv} · HP ${Math.ceil(S.hp)}/${stats().hp} · 포션 ${S.pot}개</p><div class="row" style="margin-top:14px"><button id="goB" class="red">${icon('sword')} 도전하기 <kbd class="kb">Enter</kbd></button><button id="noB">돌아가기</button></div>`,()=>{$('#goB').onclick=()=>{closeModal();startEnc(mkBoss(bi))};$('#noB').onclick=closeModal})}
  if(ch==='S')return openGacha();if(ch==='B')return openShop();
  if(ch==='H'){const st=stats();if(S.hp>=st.hp)return talk('회복의 샘',`맑은 샘물이 반짝인다.\nHP가 이미 가득 차 있어요. (${st.hp}/${st.hp})`);S.hp=st.hp;SFX.heal();hud();save();return talk('회복의 샘',`샘물을 한 모금 마셨다.\nHP가 모두 회복되었다! (${st.hp}/${st.hp})`)}
  if(ch==='Q'){if(S.intro)return talk('안내냥',INTRO(),()=>{S.intro=0;save()});return talk('안내냥',[TIPS[tipI++%TIPS.length]])}

@@ -342,7 +342,7 @@
               <td><a class="title-link" href="#scores/${t.id}">${esc(t.title)}</a>${t.unitIds.length ? `<div class="muted small">범위 · ${esc(Store.testUnits(t).map((u) => u.title).join(", "))}</div>` : ""}</td>
               <td><span class="badge">${esc(t.className)}</span></td>
               <td class="muted">${UI.fmtDate(t.date)}</td>
-              <td>${st.count} / ${total} ${st.count < total ? '<span class="badge badge-warn">미입력</span>' : '<span class="badge badge-success">완료</span>'}</td>
+              <td>${total ? `${st.count} / ${total} ${st.count < total ? '<span class="badge badge-warn">미입력</span>' : '<span class="badge badge-success">완료</span>'}` : `${st.count}건 <span class="badge">학생 없음</span>`}</td>
               <td><b>${st.avg ?? '-'}</b> <span class="muted small">/ ${t.maxScore}</span></td>
               <td class="muted">${st.max ?? '-'} / ${st.min ?? '-'}</td>
               <td class="actions"><a class="btn btn-sm btn-primary" href="#scores/${t.id}">성적·피드백 입력</a><button class="btn btn-sm btn-danger" data-del-test="${t.id}">삭제</button></td>

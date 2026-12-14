@@ -298,11 +298,24 @@
     /* ---------- 성적 관리 ---------- */
     scores(id) {
       if (id) return scoreEntry(id);
-      const classes = Store.classes();
-      if (scoreClass !== 'all' && !classes.includes(scoreClass)) scoreClass = 'all';
+      const liveClasses = Store.classes();
       const allTests = Store.all('tests').slice().sort((a, b) => b.date.localeCompare(a.date));
+      // 학생이 없어 사라진 반도 테스트가 남아 있으면 필터에 보여 줌 (한꺼번에 지울 수 있게)
+      const goneClasses = [...new Set(allTests.map((t) => t.className))]
+        .filter((c) => c && !liveClasses.includes(c)).sort((a, b) => a.localeCompare(b));
+      const classes = [...liveClasses, ...goneClasses];
+      if (scoreClass !== 'all' && !classes.includes(scoreClass)) scoreClass = 'all';
       const list = scoreClass === 'all' ? allTests : allTests.filter((t) => t.className === scoreClass);
       const chip = (k, label) => `<button class="chip ${scoreClass === k ? 'active' : ''}" data-sclass="${esc(k)}">${esc(label)}</button>`;
+      const isGone = goneClasses.includes(scoreClass);
+      const listIds = new Set(list.map((t) => t.id));
+      const scoreCount = Store.all('scores').filter((s) => listIds.has(s.testId)).length;
+      const bulkBar = scoreClass !== 'all' && list.length ? `
+        <div class="card row between wrap" style="${isGone ? 'border-color:var(--danger)' : ''}">
+          <div class="small">${isGone ? '<span class="badge badge-warn">학생 없는 반</span> ' : ''}<b>${esc(scoreClass)}</b> · 테스트 ${list.length}개 · 입력된 성적 ${scoreCount}건
+            ${isGone ? '<div class="muted">이 반에는 이제 학생이 없어요. 필요 없으면 이 반 성적을 한꺼번에 지울 수 있어요.</div>' : ''}</div>
+          <button class="btn btn-sm btn-danger" data-del-class-tests>🗑 이 반 성적 모두 삭제</button>
+        </div>` : '';
       $view.innerHTML = `
         <details class="card form-card" ${list.length ? '' : 'open'}>
           <summary>＋ 새 테스트 만들기</summary>
@@ -318,7 +331,8 @@
             <div class="form-actions"><button class="btn btn-primary">만들고 성적 입력하기</button></div>
           </form>
         </details>
-        ${classes.length > 1 ? `<div class="filter-bar">${chip('all', '모든 반')}${classes.map((c) => chip(c, c)).join('')}</div>` : ''}
+        ${classes.length > 1 || goneClasses.length ? `<div class="filter-bar">${chip('all', '모든 반')}${liveClasses.map((c) => chip(c, c)).join('')}${goneClasses.map((c) => chip(c, `${c} (학생 없음)`)).join('')}</div>` : ''}
+        ${bulkBar}
         <div class="table-wrap"><table>
           <thead><tr><th>테스트</th><th>반</th><th>시험일</th><th>입력</th><th>평균</th><th>최고 / 최저</th><th></th></tr></thead>
           <tbody>${list.map((t) => {
@@ -338,7 +352,7 @@
 
       $view.querySelectorAll('[data-sclass]').forEach((b) => b.onclick = () => { scoreClass = b.dataset.sclass; render(); });
       const form = document.getElementById('testForm');
-      if (scoreClass !== 'all') form.className.value = scoreClass;
+      if (scoreClass !== 'all' && !isGone) form.className.value = scoreClass;
 
       // 시험 범위 (선택): 응시 반에 연결된 과목 단원이 먼저 나옴
       const rangeEl = document.getElementById('newRange');
@@ -392,6 +406,15 @@
         if (!confirm('이 테스트와 입력된 성적을 모두 삭제할까요?')) return false;
         await Store.remove('tests', b.dataset.delTest); // 성적은 DB에서 자동 삭제
         UI.toast('삭제했습니다.');
+      });
+      onClick('[data-del-class-tests]', async () => {
+        const name = scoreClass;
+        const answer = prompt(`「${name}」 반의 테스트 ${list.length}개와 입력된 성적 ${scoreCount}건을 모두 삭제합니다.\n학생·학부모 앱의 성적 기록에서도 사라지고 되돌릴 수 없어요.\n\n계속하려면 반 이름 「${name}」 을(를) 그대로 입력하세요.`);
+        if (answer === null) return false;
+        if (answer.trim() !== name) { UI.toast('반 이름이 맞지 않아 삭제하지 않았어요.', 'error'); return false; }
+        await Store.removeTests(list.map((t) => t.id));
+        scoreClass = 'all';
+        UI.toast(`「${name}」 반 테스트 ${list.length}개를 삭제했어요.`);
       });
     },
 

@@ -169,6 +169,14 @@
       check(await sb.from(col).delete().eq('id', id));
       await this.load();
     },
+    // 테스트 여러 개를 한 번에 삭제 (성적은 DB에서 on delete cascade 로 함께 삭제)
+    async removeTests(ids) {
+      const list = [].concat(ids || []).filter(Boolean);
+      for (let i = 0; i < list.length; i += 100) {
+        check(await sb.from('tests').delete().in('id', list.slice(i, i + 100)));
+      }
+      await this.load();
+    },
     async saveScores(testId, rows) {
       const upserts = rows.filter((r) => r.score !== null || r.feedback)
         .map((r) => ({ test_id: testId, student_id: r.studentId, score: r.score, feedback: r.feedback, updated_at: this.nowISO() }));

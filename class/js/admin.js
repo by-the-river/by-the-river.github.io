@@ -143,9 +143,19 @@
     /* ---------- 숙제 관리 ---------- */
     homework(id) {
       if (id) return homeworkDetail(id);
-      const list = Store.all('assignments').slice().sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+      const liveClasses = Store.classes();
+      const allHw = Store.all('assignments').slice().sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+      // 학생이 없어 사라진 반도 숙제가 남아 있으면 필터에 보여 줌 (성적 관리와 같은 방식)
+      const goneClasses = [...new Set(allHw.map((a) => a.className))]
+        .filter((c) => c && c !== '전체' && !liveClasses.includes(c)).sort((a, b) => a.localeCompare(b));
+      if (hwClass !== 'all' && !liveClasses.includes(hwClass) && !goneClasses.includes(hwClass)) hwClass = 'all';
+      const isGone = goneClasses.includes(hwClass);
+      // 반을 고르면 그 반 숙제 + '전체' 대상 숙제 (학생 없는 반은 그 반 숙제만)
+      const list = hwClass === 'all' ? allHw
+        : allHw.filter((a) => (isGone ? a.className === hwClass : Store.targets(a, hwClass)));
+      const chip = (k, label) => `<button class="chip ${hwClass === k ? 'active' : ''}" data-hclass="${esc(k)}">${esc(label)}</button>`;
       $view.innerHTML = `
-        <details class="card form-card" ${list.length ? '' : 'open'}>
+        <details class="card form-card" ${allHw.length ? '' : 'open'}>
           <summary>＋ 새 숙제 등록</summary>
           <form id="hwForm" class="stack">
             ${noClassHint()}
@@ -158,31 +168,41 @@
             <div class="form-actions"><button class="btn btn-primary">등록하기</button></div>
           </form>
         </details>
+        ${liveClasses.length > 1 || goneClasses.length ? `<div class="filter-bar">${chip('all', '모든 반')}${liveClasses.map((c) => chip(c, c)).join('')}${goneClasses.map((c) => chip(c, `${c} (학생 없음)`)).join('')}</div>` : ''}
         <div class="table-wrap"><table>
           <thead><tr><th>숙제</th><th>대상</th><th>마감</th><th>제출</th><th>확인 대기</th><th></th></tr></thead>
           <tbody>${list.map((a) => {
-            const targets = Store.studentsFor(a.className);
-            const subs = Store.where('submissions', (s) => s.assignmentId === a.id);
+            // 반을 골랐을 때 '전체' 숙제는 그 반 학생만 셈
+            const classOnly = hwClass !== 'all' && a.className === '전체';
+            const targets = Store.studentsFor(classOnly ? hwClass : a.className);
+            const ids = new Set(targets.map((s) => s.id));
+            const subs = Store.where('submissions', (s) => s.assignmentId === a.id && (!classOnly || ids.has(s.studentId)));
             const pending = subs.filter((s) => s.status === 'submitted').length;
             const pct = targets.length ? Math.round((subs.length / targets.length) * 100) : 0;
             return `<tr>
               <td><a class="title-link" href="#homework/${a.id}">${esc(a.title)}</a></td>
               <td><span class="badge">${esc(a.className)}</span></td>
               <td>${UI.fmtDate(a.dueDate)} ${UI.isOverdue(a.dueDate) ? '<span class="badge">마감</span>' : `<span class="badge badge-warn">${UI.dday(a.dueDate)}</span>`}</td>
-              <td>${subs.length} / ${targets.length}<div class="progress"><i style="width:${pct}%"></i></div></td>
+              <td>${subs.length} / ${targets.length}${classOnly ? ' <span class="muted small">이 반만</span>' : ''}<div class="progress"><i style="width:${pct}%"></i></div></td>
               <td>${pending ? `<span class="badge badge-danger">${pending}건</span>` : '<span class="muted">-</span>'}</td>
               <td class="actions"><a class="btn btn-sm" href="#homework/${a.id}">제출물 보기</a><button class="btn btn-sm btn-danger" data-del-hw="${a.id}">삭제</button></td>
             </tr>`;
-          }).join('') || '<tr><td colspan="6" class="empty">등록된 숙제가 없습니다</td></tr>'}</tbody>
+          }).join('') || `<tr><td colspan="6" class="empty">${hwClass === 'all' ? '등록된 숙제가 없습니다' : '이 반에 등록된 숙제가 없습니다'}</td></tr>`}</tbody>
         </table></div>`;
 
-      onSubmit(document.getElementById('hwForm'), async (f) => {
+      $view.querySelectorAll('[data-hclass]').forEach((b) => b.onclick = () => { hwClass = b.dataset.hclass; render(); });
+      const hwForm = document.getElementById('hwForm');
+      if (hwClass !== 'all' && !isGone) hwForm.className.value = hwClass;
+      onSubmit(hwForm, async (f) => {
+        const target = f.className.value;
         await Store.insert('assignments', { title: f.title.value.trim(), className: f.className.value, dueDate: f.dueDate.value, description: f.description.value.trim() });
+        if (hwClass !== 'all' && target !== '전체') hwClass = target; // 방금 등록한 숙제가 목록에 보이게
         UI.toast('숙제를 등록했습니다.');
       }, '등록 중...');
       onClick('[data-del-hw]', async (b) => {
-        if (!confirm('이 숙제와 학생 제출물(파일 포함)을 모두 삭제할까요?')) return false;
         const aid = b.dataset.delHw;
+        const forAll = hwClass !== 'all' && Store.get('assignments', aid)?.className === '전체';
+        if (!confirm(`${forAll ? '모든 반에 낸 숙제예요. 다른 반에서도 함께 사라집니다.\n' : ''}이 숙제와 학생 제출물(파일 포함)을 모두 삭제할까요?`)) return false;
         const paths = Store.where('submissions', (x) => x.assignmentId === aid).flatMap((s) => (s.files || []).map((f) => f.fileId));
         await Store.remove('assignments', aid); // 제출물은 DB에서 자동 삭제
         await FileDB.remove(paths);
@@ -1448,6 +1468,7 @@
 
   /* ---------- 숙제 상세: 학생별 제출물 확인 + 피드백 ---------- */
   let hwFilter = 'all';
+  let hwClass = 'all'; // 숙제 관리 목록의 반 필터
   function homeworkDetail(id) {
     const a = Store.get('assignments', id);
     if (!a) { location.hash = '#homework'; return; }

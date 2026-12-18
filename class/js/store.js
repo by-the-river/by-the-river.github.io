@@ -17,7 +17,7 @@
     ? global.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { storageKey: `lms-auth-${appName}` } })
     : null;
 
-  const TABLES = ['students', 'assignments', 'submissions', 'materials', 'notices', 'tests', 'scores', 'report_logs', 'parents', 'parent_students', 'units', 'class_subjects', 'weak_points'];
+  const TABLES = ['students', 'assignments', 'submissions', 'materials', 'notices', 'tests', 'scores', 'report_logs', 'parents', 'parent_students', 'units', 'class_subjects', 'weak_points', 'solution_videos'];
   const PARENT_DOMAIN = cfg.PARENT_EMAIL_DOMAIN || 'parent.ankangyeop.com';
   const listeners = [];
   const pad = (n) => String(n).padStart(2, '0');
@@ -30,7 +30,7 @@
   const fromDB = (row) => mapKeys(row, toCamel);
   const toDB = (obj) => mapKeys(obj, toSnake);
 
-  const empty = () => ({ students: [], assignments: [], submissions: [], materials: [], notices: [], tests: [], scores: [], report_logs: [], parents: [], parent_students: [], units: [], class_subjects: [], weak_points: [], stats: {} });
+  const empty = () => ({ students: [], assignments: [], submissions: [], materials: [], notices: [], tests: [], scores: [], report_logs: [], parents: [], parent_students: [], units: [], class_subjects: [], weak_points: [], solution_videos: [], stats: {} });
   let data = empty();
   let settings = { academyName: '안강엽 수학' };
   let user = null;
@@ -98,7 +98,7 @@
       ]);
       const next = empty();
       // 학부모 테이블은 parent-schema.sql 실행 전에는 없으므로 오류가 나도 빈 목록으로
-      const OPTIONAL = ['parents', 'parent_students', 'units', 'class_subjects', 'weak_points'];
+      const OPTIONAL = ['parents', 'parent_students', 'units', 'class_subjects', 'weak_points', 'solution_videos'];
       TABLES.forEach((t, i) => {
         if (results[i].error && OPTIONAL.includes(t)) { console.warn(t, results[i].error.message); next[t] = []; return; }
         next[t] = check(results[i]).map(fromDB);
@@ -251,6 +251,9 @@
       for (const t of ['assignments', 'materials', 'notices', 'tests']) {
         check(await sb.from(t).update({ class_name: newName, updated_at: now }).eq('class_name', oldName));
       }
+      // 풀이영상도 새 반 이름으로 (solution-videos.sql 실행 전이면 건너뜀)
+      const sv = await sb.from('solution_videos').update({ class_name: newName, updated_at: now }).eq('class_name', oldName);
+      if (sv.error) console.warn(sv.error);
       // 반 ↔ 과목 연결도 옮김 (새 이름에 이미 과목이 있으면 그쪽을 유지)
       const cs = data.class_subjects.find((x) => x.className === oldName);
       if (cs) {
@@ -398,6 +401,7 @@
     [/row-level security|permission denied/i, '권한이 없어요.'],
     [/class_names|my_classes/i, '여러 반 기능용 DB 설정(supabase/multi-class-schema.sql)을 먼저 실행해주세요.'],
     [/unit_ids/i, '시험 범위용 DB 설정(supabase/test-units.sql)을 먼저 실행해주세요.'],
+    [/solution_videos/i, '풀이영상용 DB 설정(supabase/solution-videos.sql)을 먼저 실행해주세요.'],
     [/units|weak_points|class_subjects|column .*kind/i, '주간 리포트·취약 체크용 DB 설정(supabase/weekly-report.sql)을 먼저 실행해주세요.'],
     [/relation .*parent|parent_students|admin_set_parent_password|admin_delete_parent|report_logs_channel_check|Could not find the table/i, '학부모 기능용 DB 설정(supabase/parent-schema.sql)을 먼저 실행해주세요.'],
     [/Payload too large|exceeded the maximum/i, '파일이 너무 커요. (최대 50MB)'],
@@ -439,6 +443,105 @@
       if (diff === 0) return 'D-day';
       return diff > 0 ? `D-${diff}` : '마감';
     },
+    /* ---------- 부교재 풀이영상 (유튜브 구간 재생) ---------- */
+    // 유튜브 주소 → 영상 id (youtu.be/ID, watch?v=ID, live/ID, shorts/ID, embed/ID)
+    ytId(url) {
+      const m = String(url || '').match(/(?:youtu\.be\/|[?&]v=|\/(?:live|shorts|embed)\/)([\w-]{11})/);
+      return m ? m[1] : '';
+    },
+    // '3:25' / '1:02:03' → 초
+    parseTime(s) {
+      const p = String(s).split(':').map(Number);
+      if (p.some((n) => !Number.isFinite(n))) return null;
+      return p.reduce((acc, n) => acc * 60 + n, 0);
+    },
+    fmtTime(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
+      const pad = (n) => String(n).padStart(2, '0');
+      return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+    },
+    // 시간표 글 → 번호별 구간
+    //   유튜브 주소 줄 = 그 아래 줄들의 영상,  "3:25 12" / "12번 3:25" / "3:25 유제2" = 그 시간부터 그 문제
+    //   끝 시간은 같은 영상의 다음 문제 시작 시간 (마지막 문제는 영상 끝까지)
+    parseClips(text) {
+      const clips = [], errors = [];
+      let vid = '';
+      String(text || '').split('\n').forEach((raw, i) => {
+        const line = raw.trim();
+        if (!line || line.startsWith('#')) return;
+        const id = UI.ytId(line);
+        if (id) { vid = id; return; }
+        const tm = line.match(/(?:^|\s)(\d{1,2}(?::\d{1,2}){1,2})(?=\s|$)/);
+        const label = tm ? line.replace(tm[0], ' ').replace(/(^|\s)[-–—·|,:]+(?=\s|$)/g, ' ')
+          .replace(/번(?=\s|$)/g, '').replace(/\.(?=\s|$)/g, '').trim().replace(/\s+/g, ' ') : '';
+        if (!tm || !label) { errors.push(`${i + 1}째 줄을 읽지 못했어요: "${line}"`); return; }
+        if (!vid) { errors.push(`${i + 1}째 줄 위에 유튜브 주소를 먼저 적어 주세요.`); return; }
+        clips.push({ no: label, vid, start: UI.parseTime(tm[1]), end: null });
+      });
+      clips.forEach((c, i) => {
+        const nx = clips.slice(i + 1).find((x) => x.vid === c.vid);
+        if (nx && nx.start > c.start) c.end = nx.start;
+      });
+      const seen = new Set();
+      clips.forEach((c) => { if (seen.has(c.no)) errors.push(`'${c.no}' 번호가 두 번 있어요.`); seen.add(c.no); });
+      return { clips, errors };
+    },
+    ytEmbed(c, autoplay = true) {
+      const q = new URLSearchParams({ start: c.start || 0, rel: 0, playsinline: 1, modestbranding: 1 });
+      if (c.end) q.set('end', c.end);
+      if (autoplay) q.set('autoplay', 1);
+      return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(c.vid)}?${q}`;
+    },
+    // 번호 구간 재생 창 (◀ 이전 번호 · 다음 번호 ▶). onShow(clip) 는 볼 때마다 불림 (본 번호 표시용)
+    openVideo(clips, start = 0, { title = '', onShow } = {}) {
+      if (!clips.length) return;
+      let idx = Math.max(0, Math.min(start, clips.length - 1));
+      const el = document.createElement('div');
+      el.className = 'viewer video-viewer';
+      el.innerHTML = `
+        <div class="viewer-top">
+          <span class="viewer-name ellipsis"></span>
+          <button type="button" class="viewer-btn" data-act="close" title="닫기 (Esc)">✕</button>
+        </div>
+        <div class="video-stage"><div class="video-box"></div></div>
+        <div class="video-nav">
+          <button type="button" class="viewer-btn" data-act="prev">◀ 이전 번호</button>
+          <span class="video-range"></span>
+          <button type="button" class="viewer-btn" data-act="next">다음 번호 ▶</button>
+        </div>`;
+      document.body.appendChild(el);
+      document.body.style.overflow = 'hidden';
+      const box = el.querySelector('.video-box');
+      function show(i) {
+        idx = i;
+        const c = clips[idx];
+        el.querySelector('.viewer-name').textContent = `${title ? title + ' · ' : ''}${c.no}${/^\d+$/.test(c.no) ? '번' : ''}`;
+        el.querySelector('.video-range').textContent = `${UI.fmtTime(c.start)}${c.end ? ' ~ ' + UI.fmtTime(c.end) : ' ~'}`;
+        el.querySelector('[data-act=prev]').disabled = idx === 0;
+        el.querySelector('[data-act=next]').disabled = idx === clips.length - 1;
+        box.innerHTML = `<iframe src="${UI.esc(UI.ytEmbed(c))}" title="풀이 영상" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+        if (onShow) onShow(c);
+      }
+      function close() {
+        el.remove();
+        document.body.style.overflow = '';
+        document.removeEventListener('keydown', onKey);
+      }
+      function onKey(e) {
+        if (e.key === 'Escape') close();
+      }
+      el.addEventListener('click', (e) => {
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'close') close();
+        else if (act === 'prev' && idx > 0) show(idx - 1);
+        else if (act === 'next' && idx < clips.length - 1) show(idx + 1);
+        else if (e.target === el || e.target.classList.contains('video-stage')) close();
+      });
+      document.addEventListener('keydown', onKey);
+      show(idx);
+    },
+
     isNew(iso, days = 3) { return Date.now() - new Date(iso).getTime() < days * 86400000; },
     fileIcon(type = '', name = '') {
       if ((type || '').startsWith('image/')) return '🖼️';

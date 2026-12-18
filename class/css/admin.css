@@ -187,3 +187,15 @@ td .title-link:hover { color: var(--primary); }
 .rep-more[open] > summary .ellipsis { display: none; }
 .rep-more textarea { min-height: 60px; }
 @media (max-width: 720px) { .rep-count { margin-left: 0; } .rep-class { max-width: 100%; } }
+
+/* ---------- 부교재 풀이영상 ---------- */
+.vid-helper { border: 1px dashed var(--line); border-radius: 12px; padding: 12px; background: var(--surface-2); display: flex; flex-direction: column; gap: 10px; }
+.vid-helper-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.vid-helper-body { display: flex; flex-direction: column; gap: 10px; }
+.vid-player { width: min(100%, 640px); aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden; }
+.vid-player iframe { width: 100%; height: 100%; border: 0; display: block; }
+textarea.mono { font-family: ui-monospace, Consolas, monospace; font-size: 13px; line-height: 1.6; }
+.vid-chip { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 3px 8px; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.vid-chip:hover { border-color: var(--primary); }
+.vid-err { color: var(--danger); margin-bottom: 2px; }
+kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 12px; background: var(--surface); }

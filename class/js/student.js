@@ -9,7 +9,7 @@
   let me = null;      // 학생 본인 (학부모로 로그인하면 지금 보고 있는 자녀)
   let parent = null;  // 학부모로 로그인했을 때 학부모 정보
 
-  const TITLES = { home: '홈', homework: '숙제', materials: '자료실', notices: '공지사항', scores: '성적', ask: '질문하기', reports: '선생님 리포트' };
+  const TITLES = { home: '홈', homework: '숙제', materials: '자료실', videos: '풀이영상', notices: '공지사항', scores: '성적', ask: '질문하기', reports: '선생님 리포트' };
   const TABS = {
     student: [['home', '🏠', '홈'], ['homework', '📝', '숙제'], ['materials', '📚', '자료실'], ['scores', '📊', '성적'], ['ask', '🙋', '질문']],
     parent: [['home', '🏠', '홈'], ['reports', '📨', '리포트'], ['homework', '📝', '숙제'], ['scores', '📊', '성적']],
@@ -33,6 +33,10 @@
     .sort((a, b) => (b.pinned - a.pinned) || b.createdAt.localeCompare(a.createdAt));
   const myMaterials = () => Store.where('materials', (m) => Store.targets(m, me.classNames))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // 풀이영상은 '전체' 대상이 없음 — 내가 속한 반 것만
+  const myVideos = () => Store.where('solution_videos', (v) => me.classNames.includes(v.className))
+    .sort((a, b) => a.className.localeCompare(b.className) || a.book.localeCompare(b.book)
+      || a.chapter.localeCompare(b.chapter, 'ko', { numeric: true }) || (a.createdAt || '').localeCompare(b.createdAt || ''));
   const myTests = () => Store.where('tests', (t) => Store.targets(t, me.classNames))
     .sort((a, b) => a.date.localeCompare(b.date));
   const mySub = (aid) => Store.submissionOf(aid, me.id);
@@ -64,7 +68,7 @@
     const R = parent ? parentRoutes : routes;
     const [route = 'home', param] = location.hash.slice(1).split('/');
     const view = R[route] ? route : 'home';
-    $tabbar.querySelectorAll('a').forEach((a) => a.classList.toggle('active', a.dataset.tab === view));
+    $tabbar.querySelectorAll('a').forEach((a) => a.classList.toggle('active', a.dataset.tab === (view === 'videos' ? 'materials' : view)));
     $title.textContent = TITLES[view];
     $back.classList.toggle('hidden', !param);
 
@@ -217,7 +221,8 @@
       const cats = ['전체', ...new Set(all.map((m) => m.category))];
       const list = cat === '전체' ? all : all.filter((m) => m.category === cat);
       $view.innerHTML = `
-        <div class="chips">${cats.map((c) => `<a class="chip ${c === cat ? 'active' : ''}" href="#materials/${encodeURIComponent(c)}">${esc(c)}</a>`).join('')}</div>
+        <div class="chips">${cats.map((c) => `<a class="chip ${c === cat ? 'active' : ''}" href="#materials/${encodeURIComponent(c)}">${esc(c)}</a>`).join('')}${
+          myVideos().length ? '<a class="chip chip-video" href="#videos">🎬 풀이영상</a>' : ''}</div>
         <div class="list">
           ${list.length ? list.map((m) => `
             <button class="list-item" data-download="${esc(m.fileId)}" data-name="${esc(m.fileName)}">
@@ -230,6 +235,66 @@
               <span class="chev">⬇</span>
             </button>`).join('') : '<div class="empty">자료가 없어요</div>'}
         </div>`;
+    },
+
+    // 부교재 풀이영상: 목록(교재별) → 단원 하나 = 번호 버튼들 → 누르면 그 문제 구간만 재생
+    videos(id) {
+      if (id) {
+        const v = myVideos().find((x) => x.id === id);
+        if (!v) { location.hash = '#videos'; return; }
+        const clips = v.clips || [];
+        const key = 'sv-seen-' + v.id;
+        const seen = new Set(lsGet(key, []));
+        const title = [v.book, v.chapter].filter(Boolean).join(' · ');
+        $view.innerHTML = `
+          <div class="card stack">
+            <div>
+              <div class="row wrap" style="gap:6px"><span class="badge">${esc(v.className)}</span></div>
+              <h2 style="margin-top:8px">${esc(v.book)}</h2>
+              ${v.chapter ? `<p class="muted">${esc(v.chapter)}</p>` : ''}
+            </div>
+            <p class="muted small">번호를 누르면 그 문제 풀이 부분만 재생돼요. 본 번호는 초록색으로 표시돼요.</p>
+            <div class="clip-grid">${clips.map((c, i) => `
+              <button type="button" class="clip-btn ${seen.has(c.no) ? 'seen' : ''}" data-clip="${i}">${esc(c.no)}</button>`).join('')}</div>
+            ${clips.length ? '' : '<div class="empty">아직 등록된 번호가 없어요</div>'}
+          </div>`;
+        $view.querySelectorAll('[data-clip]').forEach((b) => {
+          b.onclick = () => UI.openVideo(clips, Number(b.dataset.clip), {
+            title,
+            onShow: (c) => {
+              seen.add(c.no); lsSet(key, [...seen]);
+              $view.querySelector(`[data-clip="${clips.indexOf(c)}"]`)?.classList.add('seen');
+            },
+          });
+        });
+        return;
+      }
+      const list = myVideos();
+      const multi = me.classNames.length > 1;
+      const groups = [];
+      list.forEach((v) => {
+        const k = (multi ? v.className + ' · ' : '') + v.book;
+        let g = groups.find((x) => x.k === k);
+        if (!g) groups.push(g = { k, rows: [] });
+        g.rows.push(v);
+      });
+      $view.innerHTML = `
+        <div class="chips"><a class="chip" href="#materials">📚 자료</a><a class="chip active" href="#videos">🎬 풀이영상</a></div>
+        ${groups.length ? groups.map((g) => `
+          <div class="section-label">${esc(g.k)}</div>
+          <div class="list">${g.rows.map((v) => {
+            const n = (v.clips || []).length;
+            const seenN = new Set(lsGet('sv-seen-' + v.id, [])).size;
+            return `
+            <a class="list-item" href="#videos/${v.id}">
+              <div class="icon-box">🎬</div>
+              <div class="grow">
+                <div class="title ellipsis">${esc(v.chapter || v.book)} ${UI.isNew(v.updatedAt || v.createdAt) ? '<span class="badge badge-new">N</span>' : ''}</div>
+                <div class="sub ellipsis">문제 ${n}개${seenN ? ` · ${Math.min(seenN, n)}개 봄` : ''}</div>
+              </div>
+              <span class="chev">›</span>
+            </a>`;
+          }).join('')}</div>`).join('') : '<div class="empty">아직 올라온 풀이영상이 없어요</div>'}`;
     },
 
     notices(id) {

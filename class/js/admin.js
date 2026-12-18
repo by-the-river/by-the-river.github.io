@@ -5,7 +5,7 @@
   const $title = document.getElementById('pageTitle');
   const { esc, nl2br } = UI;
 
-  const TITLES = { dashboard: '대시보드', homework: '숙제 관리', materials: '자료실', notices: '공지사항', scores: '성적 관리', students: '학생 관리', reports: '학부모 리포트', weak: '취약 체크', ask: '질문노트' };
+  const TITLES = { dashboard: '대시보드', homework: '숙제 관리', materials: '자료실', videos: '부교재 풀이영상', notices: '공지사항', scores: '성적 관리', students: '학생 관리', reports: '학부모 리포트', weak: '취약 체크', ask: '질문노트' };
   const byNewest = (a, b) => (b.createdAt || '').localeCompare(a.createdAt || '');
   const studentName = (id) => Store.get('students', id)?.name || '(삭제된 학생)';
   const hasScore = (s) => s && s.score !== null && s.score !== undefined;
@@ -257,6 +257,198 @@
         await FileDB.remove(m.fileId);
         UI.toast('삭제했습니다.');
       });
+    },
+
+    /* ---------- 부교재 풀이영상 (supabase/solution-videos.sql) ---------- */
+    // 수업 영상 하나를 유튜브(일부 공개)에 올리고, 번호별 시작 시간만 적으면 학생 앱에 번호 버튼이 생김
+    videos(editId) {
+      const editing = editId ? Store.get('solution_videos', editId) : null;
+      vidBusy = false;
+      const all = Store.all('solution_videos');
+      const liveClasses = Store.classes();
+      const goneClasses = [...new Set(all.map((v) => v.className))].filter((c) => !liveClasses.includes(c)).sort();
+      if (vidClass !== 'all' && !liveClasses.includes(vidClass) && !goneClasses.includes(vidClass)) vidClass = 'all';
+      const list = all.filter((v) => vidClass === 'all' || v.className === vidClass)
+        .sort((a, b) => a.className.localeCompare(b.className) || a.book.localeCompare(b.book)
+          || a.chapter.localeCompare(b.chapter, 'ko', { numeric: true }));
+      const books = [...new Set(all.map((v) => v.book))];
+      const chip = (k, label) => `<button class="chip ${vidClass === k ? 'active' : ''}" data-vclass="${esc(k)}">${esc(label)}</button>`;
+      const pickCls = editing ? [editing.className] : (vidClass !== 'all' ? [vidClass] : []);
+      const clsChoices = [...new Set([...liveClasses, ...pickCls])];
+      $view.innerHTML = `
+        <details class="card form-card" ${editing || !all.length ? 'open' : ''}>
+          <summary>${editing ? '✏️ 풀이영상 수정' : '＋ 풀이영상 등록'}</summary>
+          <form id="vidForm" class="stack">
+            ${noClassHint()}
+            <div class="form-grid">
+              <div class="field span-4"><span>반 ${editing ? '' : '(여러 반을 고르면 반마다 따로 만들어져요)'} — 그 반 학생에게만 보여요</span>
+                <div class="row wrap" style="gap:6px 16px">${clsChoices.map((c) => `
+                  <label class="check"><input type="${editing ? 'radio' : 'checkbox'}" name="cls" value="${esc(c)}" ${pickCls.includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
+              </div>
+              <label class="field span-2"><span>교재</span><input type="text" name="book" list="bookList" required placeholder="예) 쎈 중2-1" value="${esc(editing?.book || '')}"><datalist id="bookList">${books.map((b) => `<option value="${esc(b)}">`).join('')}</datalist></label>
+              <label class="field span-2"><span>단원 (선택)</span><input type="text" name="chapter" placeholder="예) 3. 일차함수" value="${esc(editing?.chapter || '')}"></label>
+            </div>
+            <div class="vid-helper">
+              <div class="vid-helper-head">
+                <b>⏱ 시간 찍기 도우미</b>
+                <span class="muted small">영상을 틀어 두고 새 문제 풀이가 시작될 때 버튼을 누르면 아래 시간표에 한 줄씩 들어가요.</span>
+              </div>
+              <div class="row wrap" style="gap:8px">
+                <input type="text" id="vhUrl" placeholder="유튜브 영상 주소 붙여넣기" style="flex:1;min-width:220px">
+                <button type="button" class="btn" id="vhLoad">영상 불러오기</button>
+              </div>
+              <div class="vid-helper-body hidden" id="vhBody">
+                <div class="vid-player"><div id="vhPlayer"></div></div>
+                <div class="row wrap" style="gap:8px;align-items:center">
+                  <label class="row" style="gap:6px">다음 번호 <input type="text" id="vhNo" value="1" style="width:80px"></label>
+                  <button type="button" class="btn btn-primary" id="vhStamp">⏱ 지금 시간 → <span id="vhNoLabel">1</span>번</button>
+                  <span class="muted small">단축키: 영상 밖을 한 번 누른 뒤 <kbd>S</kbd></span>
+                  <span class="seg" id="vhRate"><button type="button" data-rate="1">1배</button><button type="button" data-rate="1.5">1.5배</button><button type="button" data-rate="2" class="on">2배</button></span>
+                </div>
+              </div>
+            </div>
+            <label class="field"><span>시간표 — 유튜브 주소 줄 아래에 「시작 시간 번호」를 한 줄에 하나씩 (영상이 여러 개면 주소 줄을 또 적고 이어서)</span>
+              <textarea name="source" rows="9" class="mono" placeholder="https://youtu.be/영상주소\n0:00 1\n3:25 2\n7:10 3\n12:40 5\n\nhttps://youtu.be/다음영상\n0:00 6">${esc(editing?.source || '')}</textarea>
+            </label>
+            <div id="vidPreview" class="small"></div>
+            <div class="form-actions">
+              ${editing ? '<a class="btn" href="#videos">취소</a>' : ''}
+              <button class="btn btn-primary">${editing ? '저장' : '등록하기'}</button>
+            </div>
+          </form>
+        </details>
+        <div class="card stack" style="padding:12px 16px">
+          <div class="muted small">📌 유튜브에 올릴 때 공개 범위는 <b>일부 공개</b>로 해 주세요 (비공개는 앱에서 재생되지 않아요). 영상은 편집 없이 통째로 올리면 되고, 번호를 누르면 그 구간만 재생돼요.</div>
+        </div>
+        ${liveClasses.length > 1 || goneClasses.length ? `<div class="filter-bar">${chip('all', '모든 반')}${liveClasses.map((c) => chip(c, c)).join('')}${goneClasses.map((c) => chip(c, `${c} (학생 없음)`)).join('')}</div>` : ''}
+        <div class="table-wrap"><table>
+          <thead><tr><th>교재 · 단원</th><th>반</th><th>번호</th><th>등록일</th><th></th></tr></thead>
+          <tbody>${list.map((v) => {
+            const clips = v.clips || [];
+            const nos = clips.map((c) => c.no);
+            return `<tr>
+            <td><b>${esc(v.book)}</b>${v.chapter ? `<div class="muted small">${esc(v.chapter)}</div>` : ''}</td>
+            <td><span class="badge">${esc(v.className)}</span></td>
+            <td class="small">${clips.length}개 <span class="muted">${esc(nos.slice(0, 8).join(', '))}${nos.length > 8 ? ' …' : ''}</span></td>
+            <td class="muted">${UI.fmtDate(v.updatedAt || v.createdAt)}</td>
+            <td class="actions"><button class="btn btn-sm" data-play-vid="${v.id}" ${clips.length ? '' : 'disabled'}>▶ 미리보기</button><a class="btn btn-sm" href="#videos/${v.id}">수정</a><button class="btn btn-sm btn-danger" data-del-vid="${v.id}">삭제</button></td>
+          </tr>`;
+          }).join('') || '<tr><td colspan="5" class="empty">등록된 풀이영상이 없습니다</td></tr>'}</tbody>
+        </table></div>`;
+
+      $view.querySelectorAll('[data-vclass]').forEach((b) => { b.onclick = () => { vidClass = b.dataset.vclass; render(); }; });
+      $view.querySelectorAll('[data-play-vid]').forEach((b) => {
+        b.onclick = () => {
+          const v = Store.get('solution_videos', b.dataset.playVid);
+          UI.openVideo(v.clips || [], 0, { title: [v.book, v.chapter].filter(Boolean).join(' · ') });
+        };
+      });
+      onClick('[data-del-vid]', async (b) => {
+        const v = Store.get('solution_videos', b.dataset.delVid);
+        if (!confirm(`「${v.book}${v.chapter ? ' · ' + v.chapter : ''}」 (${v.className}) 풀이영상을 삭제할까요?\n유튜브 영상은 그대로 남아요.`)) return false;
+        await Store.remove('solution_videos', v.id);
+        if (editId === v.id) location.hash = '#videos';
+        UI.toast('삭제했습니다.');
+      });
+
+      const form = document.getElementById('vidForm');
+      const $src = form.source;
+      const $pre = document.getElementById('vidPreview');
+      let player = null;
+
+      // 시간표 미리보기: 번호 칩 (누르면 도우미 영상에서 그 시간으로, 영상이 없으면 재생 창)
+      const preview = () => {
+        const { clips, errors } = UI.parseClips($src.value);
+        $pre.innerHTML = `
+          ${errors.map((e) => `<div class="vid-err">⚠️ ${esc(e)}</div>`).join('')}
+          ${clips.length ? `<div class="muted" style="margin:4px 0">문제 ${clips.length}개 · 영상 ${new Set(clips.map((c) => c.vid)).size}개 — 칩을 누르면 그 시간부터 확인할 수 있어요</div>
+          <div class="row wrap" style="gap:6px">${clips.map((c, i) => `<button type="button" class="vid-chip" data-pv="${i}" title="${UI.fmtTime(c.start)}${c.end ? ' ~ ' + UI.fmtTime(c.end) : ' ~ 끝'}"><b>${esc(c.no)}</b> ${UI.fmtTime(c.start)}</button>`).join('')}</div>` : ''}`;
+        $pre.querySelectorAll('[data-pv]').forEach((b) => {
+          b.onclick = () => {
+            const c = clips[Number(b.dataset.pv)];
+            if (player && player.getVideoData?.().video_id === c.vid) { player.seekTo(c.start, true); player.playVideo(); }
+            else UI.openVideo(clips, Number(b.dataset.pv), { title: '미리보기' });
+          };
+        });
+      };
+      $src.oninput = () => { vidBusy = true; preview(); };
+      preview();
+
+      // 도우미: YouTube IFrame API 로 영상을 띄우고 현재 시간을 읽음
+      const nextNo = (s) => { const m = String(s).match(/^(.*?)(\d+)$/); return m ? m[1] + (Number(m[2]) + 1) : s; };
+      const $no = document.getElementById('vhNo');
+      const syncNo = () => { document.getElementById('vhNoLabel').textContent = $no.value.trim() || '?'; };
+      $no.oninput = syncNo;
+      // 시간표 마지막 번호 다음부터
+      const last = UI.parseClips($src.value).clips.slice(-1)[0];
+      if (last) { $no.value = nextNo(last.no); syncNo(); }
+      const lastUrlVid = () => {
+        let vid = '';
+        $src.value.split('\n').forEach((l) => { const id = UI.ytId(l); if (id) vid = id; });
+        return vid;
+      };
+      document.getElementById('vhUrl').value = lastUrlVid() ? `https://youtu.be/${lastUrlVid()}` : '';
+
+      document.getElementById('vhLoad').onclick = (e) => UI.busy(e.currentTarget, async () => {
+        const vid = UI.ytId(document.getElementById('vhUrl').value);
+        if (!vid) throw new Error('유튜브 영상 주소를 확인해 주세요.');
+        await loadYT();
+        document.getElementById('vhBody').classList.remove('hidden');
+        vidBusy = true;
+        if (player) { player.loadVideoById(vid); return; }
+        await new Promise((resolve) => {
+          player = new YT.Player('vhPlayer', {
+            videoId: vid, playerVars: { rel: 0, playsinline: 1 },
+            events: { onReady: () => { player.setPlaybackRate(2); resolve(); } },
+          });
+        });
+      }, '불러오는 중...');
+      document.getElementById('vhRate').onclick = (e) => {
+        const b = e.target.closest('[data-rate]');
+        if (!b || !player) return;
+        player.setPlaybackRate(Number(b.dataset.rate));
+        document.querySelectorAll('#vhRate button').forEach((x) => x.classList.toggle('on', x === b));
+      };
+      const stamp = () => {
+        if (!player?.getCurrentTime) return UI.toast('먼저 영상을 불러와 주세요.', 'error');
+        const no = $no.value.trim();
+        if (!no) return UI.toast('번호를 적어 주세요.', 'error');
+        const vid = player.getVideoData().video_id;
+        let text = $src.value.replace(/\s+$/, '');
+        if (lastUrlVid() !== vid) text += `${text ? '\n\n' : ''}https://youtu.be/${vid}`;
+        text += `\n${UI.fmtTime(player.getCurrentTime())} ${no}`;
+        $src.value = text + '\n';
+        $src.scrollTop = $src.scrollHeight;
+        $no.value = nextNo(no); syncNo();
+        preview();
+      };
+      document.getElementById('vhStamp').onclick = stamp;
+      // S 키로 찍기 (글자 입력 칸에 있을 때는 제외)
+      if (keyHandler) document.removeEventListener('keydown', keyHandler);
+      keyHandler = (e) => {
+        if (!document.getElementById('vhStamp')) { document.removeEventListener('keydown', keyHandler); keyHandler = null; return; }
+        if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '') && player) {
+          e.preventDefault(); stamp();
+        }
+      };
+      document.addEventListener('keydown', keyHandler);
+
+      onSubmit(form, async (f) => {
+        const classes = [...f.querySelectorAll('[name=cls]:checked')].map((x) => x.value);
+        if (!classes.length) throw new Error('반을 골라 주세요.');
+        const { clips, errors } = UI.parseClips(f.source.value);
+        if (errors.length) throw new Error(errors[0]);
+        if (!clips.length) throw new Error('시간표에 번호를 하나 이상 적어 주세요.');
+        const row = { book: f.book.value.trim(), chapter: f.chapter.value.trim(), clips, source: f.source.value.trim() };
+        if (editing) {
+          await Store.update('solution_videos', editing.id, { ...row, className: classes[0] });
+          location.hash = '#videos';
+          UI.toast('저장했습니다.');
+        } else {
+          for (const c of classes) await Store.insert('solution_videos', { ...row, className: c });
+          UI.toast(`풀이영상을 등록했습니다.${classes.length > 1 ? ` (${classes.length}개 반)` : ''}`);
+        }
+      }, '저장 중...');
     },
 
     /* ---------- 공지사항 ---------- */
@@ -1469,6 +1661,20 @@
   /* ---------- 숙제 상세: 학생별 제출물 확인 + 피드백 ---------- */
   let hwFilter = 'all';
   let hwClass = 'all'; // 숙제 관리 목록의 반 필터
+
+  /* ---------- 풀이영상 도우미 상태 ---------- */
+  let vidClass = 'all';    // 풀이영상 목록의 반 필터
+  let vidBusy = false;     // 시간표를 쓰는 중 / 도우미 영상을 띄운 중 → 실시간 자동 새로고침으로 날아가지 않게
+  let keyHandler = null;   // 시간 찍기 S 단축키
+  // YouTube IFrame API (도우미에서 현재 재생 시간을 읽는 데 필요)
+  function loadYT() {
+    if (window.YT?.Player) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { if (prev) prev(); resolve(); };
+      UI.loadScript('https://www.youtube.com/iframe_api').catch(() => reject(new Error('유튜브 플레이어를 불러오지 못했어요. 인터넷 연결을 확인해주세요.')));
+    });
+  }
   function homeworkDetail(id) {
     const a = Store.get('assignments', id);
     if (!a) { location.hash = '#homework'; return; }
@@ -1717,6 +1923,7 @@
   Store.onChange(() => {
     const ae = document.activeElement;
     if (ae && ae !== document.body && $view.contains(ae)) return;
+    if (vidBusy && location.hash.startsWith('#videos')) return;
     render();
   });
 

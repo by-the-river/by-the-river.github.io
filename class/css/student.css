@@ -176,3 +176,9 @@ a.list-item:active, button.list-item:active { background: var(--surface-2); }
 
 /* ---------- 학부모: 리포트 ---------- */
 .report-body { font-size: 15px; line-height: 1.75; word-break: keep-all; }
+
+/* ---------- 부교재 풀이영상 ---------- */
+.clip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px; }
+.clip-btn { min-height: 48px; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; font: inherit; font-size: 15px; font-weight: 700; color: var(--text); padding: 4px; word-break: keep-all; }
+.clip-btn:active { background: var(--surface-2); }
+.clip-btn.seen { border-color: var(--success); color: var(--success); background: var(--success-weak); }

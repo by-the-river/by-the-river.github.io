@@ -21,7 +21,7 @@
     const tabs = TABS[role];
     $tabbar.style.gridTemplateColumns = `repeat(${tabs.length}, 1fr)`;
     $tabbar.innerHTML = tabs.map(([k, icon, label]) => `
-      <a href="#${k}" data-tab="${k}"><span class="ti">${icon}</span>${label}${
+      <a href="#${k === 'materials' ? 'videos' : k}" data-tab="${k}"><span class="ti">${icon}</span>${label}${
         k === 'homework' && role === 'student' ? '<i class="dot hidden" id="hwDot"></i>' : ''}${
         k === 'reports' ? '<i class="dot hidden" id="repDot"></i>' : ''}</a>`).join('');
   }
@@ -221,8 +221,8 @@
       const cats = ['전체', ...new Set(all.map((m) => m.category))];
       const list = cat === '전체' ? all : all.filter((m) => m.category === cat);
       $view.innerHTML = `
-        <div class="chips">${cats.map((c) => `<a class="chip ${c === cat ? 'active' : ''}" href="#materials/${encodeURIComponent(c)}">${esc(c)}</a>`).join('')}${
-          myVideos().length ? '<a class="chip chip-video" href="#videos">🎬 풀이영상</a>' : ''}</div>
+        <div class="chips">${myVideos().length ? '<a class="chip" href="#videos">🎬 풀이영상</a>' : ''}${
+          cats.map((c) => `<a class="chip ${c === cat ? 'active' : ''}" href="#materials/${encodeURIComponent(c)}">${esc(c)}</a>`).join('')}</div>
         <div class="list">
           ${list.length ? list.map((m) => `
             <button class="list-item" data-download="${esc(m.fileId)}" data-name="${esc(m.fileName)}">
@@ -263,7 +263,7 @@
         const btns = [...grid.querySelectorAll('[data-clip]')];
         let open = -1;
         const panel = document.createElement('div');
-        panel.className = 'clip-panel';
+        panel.className = 'card clip-panel';
         const collapse = () => {
           open = -1;
           panel.remove(); panel.innerHTML = '';
@@ -274,7 +274,7 @@
           open = i;
           const c = clips[i], b = btns[i];
           btns.forEach((x) => x.classList.toggle('active', x === b));
-          if (!panel.isConnected) grid.after(panel);
+          if (!panel.isConnected) grid.closest('.card').after(panel); // 번호 카드와 따로 떨어진 영상 카드
           panel.innerHTML = `
             <div class="clip-video"><iframe src="${esc(UI.ytEmbed(c))}" title="${esc(title)} ${esc(c.no)}번 풀이"
               allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
@@ -296,6 +296,8 @@
         return;
       }
       const list = myVideos();
+      // 자료실 탭은 풀이영상부터 열림 — 내 반에 영상이 하나도 없으면 바로 자료 목록으로
+      if (!list.length) { location.replace('#materials'); return; }
       const multi = me.classNames.length > 1;
       const groups = [];
       list.forEach((v) => {
@@ -305,7 +307,7 @@
         g.rows.push(v);
       });
       $view.innerHTML = `
-        <div class="chips"><a class="chip" href="#materials">📚 자료</a><a class="chip active" href="#videos">🎬 풀이영상</a></div>
+        <div class="chips"><a class="chip active" href="#videos">🎬 풀이영상</a><a class="chip" href="#materials">📚 자료</a></div>
         ${groups.length ? groups.map((g) => `
           <div class="section-label">${esc(g.k)}</div>
           <div class="list">${g.rows.map((v) => {

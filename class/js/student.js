@@ -253,18 +253,17 @@
               <h2 style="margin-top:8px">${esc(v.book)}</h2>
               ${v.chapter ? `<p class="muted">${esc(v.chapter)}</p>` : ''}
             </div>
-            <p class="muted small">번호를 누르면 바로 아래에 그 문제 풀이가 펼쳐져요. 전체화면은 영상 오른쪽 아래 ⛶ 버튼. 본 번호는 초록색으로 표시돼요.</p>
+            <p class="muted small">번호를 누르면 번호들 아래 영상 칸에 그 문제 풀이가 나와요. 전체화면은 영상 오른쪽 아래 ⛶ 버튼. 본 번호는 초록색으로 표시돼요.</p>
             <div class="clip-grid">${clips.map((c, i) => `
               <button type="button" class="clip-btn ${seen.has(c.no) ? 'seen' : ''}" data-clip="${i}">${esc(c.no)}</button>`).join('')}</div>
             ${clips.length ? '' : '<div class="empty">아직 등록된 번호가 없어요</div>'}
           </div>`;
-        // 번호를 누르면 그 번호가 있는 줄 바로 아래에 영상이 펼쳐짐 (같은 번호를 다시 누르면 접힘)
+        // 번호를 누르면 번호 목록 아래에 영상 칸이 생김 (다른 번호는 같은 칸에서 바뀜, 같은 번호를 다시 누르면 닫힘)
         const grid = $view.querySelector('.clip-grid');
         const btns = [...grid.querySelectorAll('[data-clip]')];
         let open = -1;
         const panel = document.createElement('div');
         panel.className = 'clip-panel';
-        const rowEnd = (b) => btns.filter((x) => x.offsetTop === b.offsetTop).pop();
         const collapse = () => {
           open = -1;
           panel.remove(); panel.innerHTML = '';
@@ -275,8 +274,7 @@
           open = i;
           const c = clips[i], b = btns[i];
           btns.forEach((x) => x.classList.toggle('active', x === b));
-          panel.remove();               // 다른 줄로 옮길 때 자리를 먼저 비워야 줄 위치가 맞음
-          rowEnd(b).after(panel);
+          if (!panel.isConnected) grid.after(panel);
           panel.innerHTML = `
             <div class="clip-video"><iframe src="${esc(UI.ytEmbed(c))}" title="${esc(title)} ${esc(c.no)}번 풀이"
               allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
@@ -284,7 +282,7 @@
               <button type="button" class="btn btn-sm" data-step="-1" ${i === 0 ? 'disabled' : ''}>◀ 이전</button>
               <span class="grow"><b>${esc(c.no)}${/^\d+$/.test(c.no) ? '번' : ''}</b> <span class="muted small">${UI.fmtTime(c.start)}${c.end ? ' ~ ' + UI.fmtTime(c.end) : ' ~'}</span></span>
               <button type="button" class="btn btn-sm" data-step="1" ${i === clips.length - 1 ? 'disabled' : ''}>다음 ▶</button>
-              <button type="button" class="btn btn-sm" data-close title="접기">▲</button>
+              <button type="button" class="btn btn-sm" data-close title="닫기">✕</button>
             </div>`;
           panel.querySelectorAll('[data-step]').forEach((s) => { s.onclick = () => show(open + Number(s.dataset.step)); });
           panel.querySelector('[data-close]').onclick = collapse;
@@ -294,8 +292,6 @@
           const r = panel.getBoundingClientRect();
           if (r.top < 60 || r.bottom > innerHeight - 70) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
         };
-        // (화면 크기가 바뀌어도 영상 위치는 옮기지 않음 — iframe 을 옮기면 영상이 처음부터 다시 로드되고,
-        //  유튜브 전체화면 들어가기/나오기도 크기 변경으로 잡히기 때문)
         btns.forEach((b, i) => { b.onclick = () => show(i); });
         return;
       }

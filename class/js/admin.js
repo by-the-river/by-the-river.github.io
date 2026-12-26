@@ -261,9 +261,12 @@
 
     /* ---------- 부교재 풀이영상 (supabase/solution-videos.sql) ---------- */
     // 수업 영상 하나를 유튜브(일부 공개)에 올리고, 번호별 시작 시간만 적으면 학생 앱에 번호 버튼이 생김
+    // #videos/draft=... : PC 도우미(video-tool)가 번호를 찾아 보낸 초안 → 새 등록 폼에 채워 두고, 확인 뒤 [등록하기]를 눌러야 저장됨
     videos(editId) {
+      const draft = readVidDraft(editId);
+      if (editId?.startsWith('draft=')) editId = '';
       const editing = editId ? Store.get('solution_videos', editId) : null;
-      vidBusy = false;
+      vidBusy = !!draft;
       const all = Store.all('solution_videos');
       const liveClasses = Store.classes();
       const goneClasses = [...new Set(all.map((v) => v.className))].filter((c) => !liveClasses.includes(c)).sort();
@@ -276,9 +279,10 @@
       const pickCls = editing ? [editing.className] : (vidClass !== 'all' ? [vidClass] : []);
       const clsChoices = [...new Set([...liveClasses, ...pickCls])];
       $view.innerHTML = `
-        <details class="card form-card" ${editing || !all.length ? 'open' : ''}>
+        <details class="card form-card" ${editing || draft || !all.length ? 'open' : ''}>
           <summary>${editing ? '✏️ 풀이영상 수정' : '＋ 풀이영상 등록'}</summary>
           <form id="vidForm" class="stack">
+            ${draft ? `<p>🤖 <b>${esc(draft.name)}</b> 에서 번호를 자동으로 찾았어요. 아래 번호 칩을 눌러 시간이 맞는지 확인하고, 반과 교재를 채워 등록해 주세요.</p>` : ''}
             ${noClassHint()}
             <div class="form-grid">
               <div class="field span-4"><span>반 ${editing ? '' : '(여러 반을 고르면 반마다 따로 만들어져요)'} — 그 반 학생에게만 보여요</span>
@@ -308,7 +312,7 @@
               </div>
             </div>
             <label class="field"><span>시간표 — 유튜브 주소 줄 아래에 「시작 시간 번호」를 한 줄에 하나씩 (영상이 여러 개면 주소 줄을 또 적고 이어서)</span>
-              <textarea name="source" rows="9" class="mono" placeholder="https://youtu.be/영상주소\n0:00 1\n3:25 2\n7:10 3\n12:40 5\n\nhttps://youtu.be/다음영상\n0:00 6">${esc(editing?.source || '')}</textarea>
+              <textarea name="source" rows="9" class="mono" placeholder="https://youtu.be/영상주소\n0:00 1\n3:25 2\n7:10 3\n12:40 5\n\nhttps://youtu.be/다음영상\n0:00 6">${esc(editing?.source || draft?.source || '')}</textarea>
             </label>
             <div id="vidPreview" class="small"></div>
             <div class="form-actions">
@@ -446,6 +450,7 @@
           UI.toast('저장했습니다.');
         } else {
           for (const c of classes) await Store.insert('solution_videos', { ...row, className: c });
+          if (draft) history.replaceState(null, '', '#videos'); // 다시 그릴 때 초안이 또 채워지지 않게
           UI.toast(`풀이영상을 등록했습니다.${classes.length > 1 ? ` (${classes.length}개 반)` : ''}`);
         }
       }, '저장 중...');
@@ -1661,6 +1666,19 @@
   /* ---------- 숙제 상세: 학생별 제출물 확인 + 피드백 ---------- */
   let hwFilter = 'all';
   let hwClass = 'all'; // 숙제 관리 목록의 반 필터
+
+  /* ---------- 풀이영상 초안 (video-tool/tool.py 의 draft_link 와 짝) ---------- */
+  function readVidDraft(param) {
+    if (!param?.startsWith('draft=')) return null;
+    try {
+      const bin = atob(param.slice(6).replace(/-/g, '+').replace(/_/g, '/'));
+      const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+      return { name: String(d.name || '새 영상'), source: String(d.source || '') };
+    } catch (e) {
+      UI.toast('자동으로 찾은 번호를 읽지 못했어요. 초안 파일을 다시 열어 주세요.', 'error');
+      return null;
+    }
+  }
 
   /* ---------- 풀이영상 도우미 상태 ---------- */
   let vidClass = 'all';    // 풀이영상 목록의 반 필터

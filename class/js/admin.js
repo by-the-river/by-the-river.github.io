@@ -766,8 +766,8 @@
             <details class="rep-more" data-ui="help" ${rep.ui.help ? 'open' : ''}>
               <summary>ℹ️ 도움말</summary>
               <p class="muted small">${weekly
-                ? '주간 리포트는 지난주 테스트·숙제 중 <b>체크한 것만</b> 들어가고, 🔍 취약 체크에 적은 단원별 약점이 상담하는 말투로 정리돼요. 문장 표현은 매주 자동으로 바뀌고, [🔄 다른 문구]를 누르면 다른 표현으로 다시 만들어져요.'
-                : '월간 리포트는 그 달의 숙제 제출 여부와 테스트 성적을 정리해요.'} 아래 글은 보내기 전에 직접 고칠 수 있어요 (체크를 바꾸거나 [다른 문구]를 누르면 고친 내용은 다시 만들어져요).</p>
+                ? '주간 리포트는 지난주 테스트·숙제 중 <b>체크한 것만</b> 들어가고, 🔍 취약 체크에 적은 단원별 약점이 상담하는 말투로 정리돼요. 문장 표현은 매주 자동으로 바뀌고, [🔄 다른 문구]를 누르면 다른 표현으로 다시 만들어져요. 최근 4주 동안 성적이 입력되지 않은(결시) 테스트가 2번 이상인 학생은 <b>참석 독려 문구</b>가 자동으로 들어가요 (카드의 '결시' 체크를 끄면 빠져요).'
+                : '월간 리포트는 그 달의 숙제 제출 여부와 테스트 성적을 정리해요. 그 달 결시(성적 미입력)가 2번 이상이면 참석 독려 문구가 자동으로 들어가요.'} 아래 글은 보내기 전에 직접 고칠 수 있어요 (체크를 바꾸거나 [다른 문구]를 누르면 고친 내용은 다시 만들어져요).</p>
             </details>
           </div>
           ${weekly && noUnits ? '<p class="small" style="color:var(--warn)">⚠️ 아직 과목·단원이 없어요. <a href="#weak" style="color:var(--primary);font-weight:700">🔍 취약 체크</a> 메뉴에서 과목과 단원을 먼저 등록하면 학생별 취약 부분을 넣을 수 있어요.</p>' : ''}
@@ -1247,10 +1247,13 @@
     const it = ReportText.items(s, from, to);
     const on = (x) => !rep.off[s.id + '|' + x.id];
     const weakOn = rep.weakOn[s.id] ?? it.weak.length > 0;
-    return { it, weakOn, pick: { tests: it.tests.filter(on), hw: it.hw.filter(on), weak: it.weak.filter(on) } };
+    // 최근 4주 결시 (성적 미입력) 2번 이상이면 참석 독려 문단 — 체크를 끄면 뺌
+    const absence = ReportText.absence(s, from, to, 4);
+    const absentOn = !rep.off[s.id + '|absent'];
+    return { it, weakOn, absence, absentOn, pick: { tests: it.tests.filter(on), hw: it.hw.filter(on), weak: it.weak.filter(on) } };
   }
   function pickBox(s) {
-    const { it, weakOn } = weeklyPick(s);
+    const { it, weakOn, absence, absentOn } = weeklyPick(s);
     const box = (x, label) => `<label class="check pick"><input type="checkbox" data-pick="${s.id}|${x.id}" ${rep.off[s.id + '|' + x.id] ? '' : 'checked'}> ${label}</label>`;
     const HW = { done: '제출', late: '지각', missing: '미제출', pending: '진행 중' };
     return `
@@ -1260,14 +1263,15 @@
         <div><span class="pick-h"><label class="check"><input type="checkbox" data-pick="${s.id}|weakOn" ${weakOn ? 'checked' : ''}> 취약</label></span>
           ${it.weak.map((x) => box(x, `${esc(x.unit.title)} <span class="badge lv-${x.w.level}">${LEVEL[x.w.level]}</span>`)).join('') || '<span class="muted small">체크한 취약 단원 없음</span>'}
           <a class="btn btn-sm" href="#weak/${s.id}" style="margin-left:auto">🔍 취약 체크</a></div>
+        ${absence.often ? `<div><span class="pick-h">결시</span><label class="check pick"><input type="checkbox" data-pick="${s.id}|absent" ${absentOn ? 'checked' : ''}> 참석 독려 문구 <span class="text-danger">최근 4주 ${absence.total}번 중 ${absence.missed.length}번 결시 (${absence.missed.map((t) => md(t.date)).join(', ')})</span></label></div>` : ''}
       </div>`;
   }
   function buildReport(s) {
     const { from, to } = period();
     const opt = { academy: '안강엽T', honor: rep.honor, closing: rep.closing, fb: rep.fb, from, to, shuffle: rep.shuffle[s.id] || 0 };
     if (rep.kind === 'monthly') return ReportText.monthly(s, opt);
-    const { pick, weakOn } = weeklyPick(s);
-    return ReportText.weekly(s, { ...opt, pick, weakOn });
+    const { pick, weakOn, absence, absentOn } = weeklyPick(s);
+    return ReportText.weekly(s, { ...opt, pick, weakOn, absence, absentOn });
   }
 
   /* ---------- 취약 체크: 학생 한 명 ---------- */

@@ -107,6 +107,36 @@
     return { tests, hw, weak };
   }
 
+  // 테스트 결시 (성적 미입력 = 결시). 주간은 기간 끝에서 4주, 월간은 그 달.
+  //  - 아무도 점수가 없는 테스트(아직 입력 전)와 학생 등록 전 테스트는 세지 않음
+  //  - 결시 2번 이상이면 리포트에 참석 독려 문단을 넣음 (often)
+  const ABSENT_MIN = 2;
+  function absence(s, from, to, weeks) {
+    const start = weeks ? addDays(to, -7 * weeks + 1) : from;
+    const joined = (s.createdAt || '').slice(0, 10);
+    const tests = Store.where('tests', (t) => s.classNames.includes(t.className) && t.date >= start && t.date <= to
+      && t.date <= UI.todayStr() && (!joined || t.date >= joined) && Store.testStats(t.id).count > 0)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const missed = tests.filter((t) => !hasScore(Store.scoreOf(t.id, s.id)));
+    return { from: start, to, total: tests.length, missed, often: missed.length >= ABSENT_MIN };
+  }
+
+  function absenceParts(ab, N, P, label, short) {
+    const n = ab.missed.length, total = ab.total;
+    const days = ab.missed.slice(0, 4).map((t) => md(t.date)).join(', ') + (n > 4 ? ' 등' : '');
+    const many = n >= 3 || n / total >= 0.5;
+    const talk = P('absent-often', many ? [
+      `${label} 테스트 ${total}번 중 ${n}번을 응시하지 못해 걱정이 됩니다. 테스트는 배운 내용을 제때 확인하고 부족한 부분을 찾는 중요한 시간이라, ${J(N, '가')} 빠지지 않고 참석할 수 있도록 가정에서도 꼭 격려 부탁드립니다.`,
+      `요즘 테스트에 빠지는 일이 잦습니다(${total}번 중 ${n}번). 결시가 이어지면 어느 부분이 약한지 확인하기 어려워져서, 다음 테스트부터는 꼭 참석할 수 있도록 함께 챙겨 주시면 감사하겠습니다.`,
+      `${label} ${J(N, '는')} 테스트를 ${n}번 결시했습니다. 혹시 일정상 어려운 사정이 있으시면 편하게 말씀해 주세요. 가능하면 테스트 날에는 빠지지 않도록 가정에서도 한 번 이야기해 주시면 큰 도움이 됩니다.`,
+    ] : [
+      `${label} 테스트 ${total}번 중 ${n}번을 응시하지 못했습니다. 꾸준히 테스트를 봐야 실력 변화를 정확히 확인할 수 있어서, 테스트 날에는 꼭 참석할 수 있도록 격려 부탁드립니다.`,
+      `최근 테스트 결시가 ${n}번 있었습니다. 테스트를 통해 약한 부분을 바로 찾아 보완하고 있으니, ${J(N, '가')} 빠지지 않고 응시할 수 있도록 가정에서도 한 번 챙겨 주세요.`,
+      `${J(N, '가')} ${label} 테스트에 ${n}번 빠졌습니다. 다음 테스트부터는 꼭 함께할 수 있도록 응원과 격려 부탁드립니다.`,
+    ]);
+    return { head: `■ 테스트 참석 (${short} ${total}번 중 ${total - n}번 응시 · 결시 ${n}번)`, lines: [`- 결시: ${days}`], talk };
+  }
+
   /* ---------- 문장 모음 ---------- */
   function seasonPool(today) {
     const m = Number(today.slice(5, 7));
@@ -335,6 +365,13 @@
       if (h.talk) L.push(h.talk);
     }
 
+    // 결시가 잦으면 (최근 4주 2번 이상) 참석 독려 — opt.absentOn 이 false 면 뺌
+    const ab = opt.absence || absence(s, opt.from, opt.to, 4);
+    if (ab.often && opt.absentOn !== false) {
+      const a = absenceParts(ab, N, P, '최근 4주 동안', '최근 4주');
+      L.push('', a.head, ...a.lines, a.talk);
+    }
+
     if (opt.weakOn) {
       const multi = new Set(opt.pick.weak.map((x) => x.unit.subject)).size > 1;
       const w = weakParts(opt.pick.weak, N, P, multi);
@@ -401,6 +438,13 @@
     const my = mean(myPcts), cls = mean(avgPcts);
     if (my !== null) L.push(`→ 이번 달 평균 ${my}점${cls !== null ? ` (반 평균 ${cls}점)` : ''}${tests.some((x) => Number(x.t.maxScore) !== 100) ? ' · 100점 환산' : ''}`);
 
+    // 결시가 잦은 달 (2번 이상) → 참석 독려
+    const ab = absence(s, opt.from, opt.to);
+    if (ab.often) {
+      const a = absenceParts(ab, N, P, `${m}월 한 달 동안`, `${m}월`);
+      L.push('', a.head, ...a.lines, a.talk);
+    }
+
     // 한 줄 정리
     const hwGood = rate === null || rate >= 90;
     const scGood = my === null || cls === null || my >= cls;
@@ -418,5 +462,5 @@
     return L.join('\n').replace(/\n{3,}/g, '\n\n');
   }
 
-  global.ReportText = { weekly, monthly, items, lastWeek, weekLabel, monthRange, defaultMonth, addDays, mondayOf, nick, J };
+  global.ReportText = { weekly, monthly, items, absence, lastWeek, weekLabel, monthRange, defaultMonth, addDays, mondayOf, nick, J };
 })(window);
